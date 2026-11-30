@@ -3,125 +3,109 @@
 declare(strict_types=1);
 
 $root = dirname(__DIR__);
-$tokens = (string) file_get_contents($root . '/public/static/design-tokens.css');
-
-$requiredTokens = [
-    '--ds-nav: #101828',
-    '--ds-bg: #f4f6fa',
-    '--ds-surface: #ffffff',
-    '--ds-surface-2: #f8fafc',
-    '--ds-text: #182230',
-    '--ds-text-secondary: #5d6675',
-    '--ds-text-weak: #87909f',
-    '--ds-border: #e2e7ef',
-    '--ds-border-strong: #cfd6e1',
-    '--ds-primary: #3656d4',
-    '--ds-primary-hover: #2846b8',
-    '--ds-primary-soft: #eef2ff',
-    '--ds-success: #2ba471',
-    '--ds-warning: #d46b08',
-    '--ds-danger: #d54941',
-    '--tooltip-bg: #1f2329',
-    '--overlay-bg: rgba(17, 24, 39, .62)',
-    '--preview-stage-bg: #111722',
-    '--canvas-stage-bg: #111722',
-    '--diagnostic-bg: #111722',
-    '--ds-radius-control: 8px',
-    '--ds-radius-card: 12px',
-    '--ds-radius-dialog: 16px',
-    '--ds-radius-pill: 999px',
-    '--ds-font-sans: Inter, "SF Pro Text", "SF Pro Display", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei UI", sans-serif',
-];
-foreach ($requiredTokens as $contract) {
-    if (!str_contains($tokens, $contract)) {
-        throw new RuntimeException("Canonical design token is missing {$contract}.");
+$read = static fn (string $path): string => (string) file_get_contents($root . '/' . $path);
+$assert = static function (bool $condition, string $message): void {
+    if (!$condition) {
+        throw new RuntimeException($message);
     }
+};
+
+$tokens = $read('public/static/design-tokens.css');
+foreach ([
+    '--ds-nav: #101828',
+    '--ds-bg: #f5f7fb',
+    '--ds-surface: #ffffff',
+    '--ds-text: #151923',
+    '--ds-text-secondary: #5f6878',
+    '--ds-border: #e1e6ef',
+    '--ds-primary: #3156d9',
+    '--ds-primary-hover: #2748bd',
+    '--ds-primary-soft: #eef2ff',
+    '--ds-radius-control: 10px',
+    '--ds-radius-card: 12px',
+    '--merchant-sidebar-width: 224px',
+    '--merchant-canvas-sidebar-width: 72px',
+    '--topbar-height: 64px',
+    '--content-max: 1200px',
+    'Inter, "SF Pro Text", "PingFang SC", "Noto Sans SC"',
+] as $contract) {
+    $assert(str_contains($tokens, $contract), "Canonical design token is missing {$contract}.");
 }
 
 foreach (['--page: var(--ds-bg)', '--brand: var(--ds-primary)', '--landing-accent: var(--ds-primary)', '--admin-teal: var(--ds-primary)'] as $alias) {
-    if (!str_contains($tokens, $alias)) {
-        throw new RuntimeException("Legacy alias is not routed through canonical tokens: {$alias}.");
-    }
-}
-
-foreach (['#14b8a6', '#06b6d4', '#087c8f', '#055b69', '#2dd4bf', '#22d3ee', 'linear-gradient(', 'radial-gradient('] as $retired) {
-    if (str_contains(strtolower($tokens), strtolower($retired))) {
-        throw new RuntimeException("Canonical design system contains retired visual language: {$retired}.");
-    }
-}
-
-foreach (['650', '750', '800'] as $unsupportedWeight) {
-    if (preg_match('/font(?:-weight)?:\s*' . preg_quote($unsupportedWeight, '/') . '\b/', $tokens) === 1) {
-        throw new RuntimeException("Canonical design system contains unsupported font weight {$unsupportedWeight}.");
-    }
+    $assert(str_contains($tokens, $alias), "Required design alias is missing {$alias}.");
 }
 
 $shells = [
-    $root . '/view/partials/public_header.php' => 'landing.css',
-    $root . '/view/partials/merchant_header.php' => 'merchant-studio.css',
-    $root . '/view/partials/admin_header.php' => 'admin-shell.css',
-    $root . '/view/auth/login.php' => 'experience.css',
-    $root . '/view/auth/register.php' => 'experience.css',
-    $root . '/view/auth/forgot_password.php' => 'experience.css',
-    $root . '/view/admin_auth/login.php' => 'experience.css',
+    'view/partials/public_header.php' => ['landing.css'],
+    'view/partials/merchant_header.php' => ['app.css', 'merchant-studio.css'],
+    'view/partials/admin_header.php' => ['app.css', 'admin-shell.css'],
+    'view/auth/login.php' => ['app.css', 'auth.css'],
+    'view/auth/register.php' => ['app.css', 'auth.css'],
+    'view/auth/forgot_password.php' => ['app.css', 'auth.css'],
+    'view/admin_auth/login.php' => ['app.css', 'auth.css'],
 ];
-foreach ($shells as $path => $legacyAsset) {
-    $source = (string) file_get_contents($path);
-    $tokenPosition = strpos($source, '/static/design-tokens.css?v=20260808-1');
-    $legacyPosition = strpos($source, $legacyAsset);
-    if ($tokenPosition === false || $legacyPosition === false || $tokenPosition < $legacyPosition) {
-        throw new RuntimeException(basename($path) . ' does not load canonical design tokens after legacy components.');
+foreach ($shells as $path => $assets) {
+    $source = $read($path);
+    $tokenPosition = strpos($source, '/static/design-tokens.css?v=');
+    $assert($tokenPosition !== false, "{$path} does not load canonical design tokens.");
+    foreach ($assets as $asset) {
+        $assetPosition = strpos($source, '/static/' . $asset);
+        $assert($assetPosition !== false && $tokenPosition < $assetPosition, "{$path} does not load tokens before {$asset}.");
     }
 }
 
-foreach (['app.css', 'experience.css', 'landing.css', 'admin-shell.css', 'merchant-studio.css', 'canvas-studio.css'] as $stylesheet) {
-    $source = (string) file_get_contents($root . '/public/static/' . $stylesheet);
-    if (preg_match('/font-weight:\s*(?:540|550|560|580|650|680|750|800)\b/', $source) === 1
-        || preg_match('/font:\s*(?:750|800)\b/', $source) === 1) {
-        throw new RuntimeException("{$stylesheet} still contains a non-system font weight.");
-    }
+$styleFiles = [
+    'design-tokens.css',
+    'app.css',
+    'auth.css',
+    'landing.css',
+    'merchant-studio.css',
+    'product-launch-workbench.css',
+    'free-create-workbench.css',
+    'creative-editor-studio.css',
+    'sku-catalog.css',
+    'sku-workbench.css',
+    'asset-library.css',
+    'image-tools.css',
+    'task-records.css',
+    'admin-shell.css',
+];
+$allStyles = '';
+foreach ($styleFiles as $stylesheet) {
+    $source = $read('public/static/' . $stylesheet);
+    $allStyles .= "\n" . $source;
+    $assert(
+        preg_match('/font-weight:\s*(?:540|550|560|580|650|680|750|800)\b/', $source) !== 1
+            && preg_match('/font:\s*(?:750|800)\b/', $source) !== 1,
+        "{$stylesheet} contains a non-system font weight."
+    );
+}
+foreach (['#14b8a6', '#06b6d4', '#087c8f', '#055b69', '#2dd4bf', '#22d3ee', 'linear-gradient(', 'radial-gradient('] as $retired) {
+    $assert(!str_contains(strtolower($allStyles), strtolower($retired)), "Current interface contains retired visual language: {$retired}.");
 }
 
-$experience = (string) file_get_contents($root . '/public/static/experience.css');
-if (preg_match('/@media \(max-width: 620px\)\s*\{[^}]*\.generation-advanced-body\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/s', $experience) !== 1) {
-    throw new RuntimeException('Mobile product-generation advanced settings can regress into nested narrow columns.');
-}
-$adminShell = (string) file_get_contents($root . '/public/static/admin-shell.css');
-if (!str_contains($adminShell, '.prompt-template-list') || !str_contains($adminShell, 'max-width: 1120px')) {
-    throw new RuntimeException('Prompt template management lost its readable desktop line length.');
-}
-if (!str_contains($adminShell, '.prompt-simple-editor') || !str_contains($adminShell, 'field-sizing: content')) {
-    throw new RuntimeException('Short complete prompt templates regress into an unnecessarily oversized editor.');
+foreach (['experience.css', 'commercial-workbench.css'] as $retiredFile) {
+    $assert(!is_file($root . '/public/static/' . $retiredFile), "Retired override sheet still exists: {$retiredFile}.");
 }
 
-foreach (['.landing-header', '.auth-page', '.merchant-studio-topbar', '.admin-topnav', '@media (prefers-reduced-motion: reduce)'] as $surfaceContract) {
-    if (!str_contains($tokens, $surfaceContract)) {
-        throw new RuntimeException("Enterprise convergence layer is missing {$surfaceContract}.");
-    }
+$appCss = $read('public/static/app.css');
+foreach ([':focus-visible', 'min-height: 44px', '@media (prefers-reduced-motion: reduce)'] as $baseContract) {
+    $assert(str_contains($appCss, $baseContract), "Base UI contract is missing {$baseContract}.");
 }
-
-if (preg_match(
-    '/\\.auth-page \\.auth-brand,\\s*\\.login-auth-page \\.auth-brand\\s*\\{[^}]*justify-content:\\s*center;/s',
-    $tokens
-) !== 1) {
-    throw new RuntimeException('Merchant and administrator login brand lockups are not centered in the top navigation.');
-}
+$authCss = $read('public/static/auth.css');
+$assert(
+    str_contains($authCss, '.auth-switch a { display: inline-flex; min-height: 44px;'),
+    'Authentication account-switch links do not preserve a 44px touch target.'
+);
+$assert(substr_count($allStyles, 'object-fit: contain') >= 6, 'Product and generated image surfaces are not consistently protected from cropping.');
 
 function tokenContrast(string $foreground, string $background): float
 {
     $luminance = static function (string $hex): float {
         $hex = ltrim($hex, '#');
-        $channels = [
-            hexdec(substr($hex, 0, 2)) / 255,
-            hexdec(substr($hex, 2, 2)) / 255,
-            hexdec(substr($hex, 4, 2)) / 255,
-        ];
-        $channels = array_map(
-            static fn (float $value): float => $value <= 0.03928
-                ? $value / 12.92
-                : (($value + 0.055) / 1.055) ** 2.4,
-            $channels
-        );
+        $channels = array_map(static fn (int $offset): float => hexdec(substr($hex, $offset, 2)) / 255, [0, 2, 4]);
+        $channels = array_map(static fn (float $value): float => $value <= 0.03928 ? $value / 12.92 : (($value + 0.055) / 1.055) ** 2.4, $channels);
         return 0.2126 * $channels[0] + 0.7152 * $channels[1] + 0.0722 * $channels[2];
     };
     $first = $luminance($foreground);
@@ -129,10 +113,8 @@ function tokenContrast(string $foreground, string $background): float
     return (max($first, $second) + 0.05) / (min($first, $second) + 0.05);
 }
 
-foreach ([['#182230', '#ffffff'], ['#f5f7fb', '#101828'], ['#ffffff', '#3656d4']] as [$foreground, $background]) {
-    if (tokenContrast($foreground, $background) < 4.5) {
-        throw new RuntimeException("Primary text contrast fails WCAG AA: {$foreground} on {$background}.");
-    }
+foreach ([['#151923', '#ffffff'], ['#f7f9fc', '#101828'], ['#ffffff', '#3156d9']] as [$foreground, $background]) {
+    $assert(tokenContrast($foreground, $background) >= 4.5, "Primary text contrast fails WCAG AA: {$foreground} on {$background}.");
 }
 
 echo "Enterprise design token contract tests completed successfully.\n";

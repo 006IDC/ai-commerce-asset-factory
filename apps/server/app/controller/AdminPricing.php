@@ -26,30 +26,15 @@ final class AdminPricing extends BaseController
     {
         $admin = $this->admin();
         $imageCredits = trim((string) $this->request->post('image_generation_credits', ''));
-        $videoCredits = trim((string) $this->request->post(
-            'video_generation_credits_per_second',
-            $settings->get('video_generation_credits_per_second')
-        ));
-        $canvasCredits = trim((string) $this->request->post('canvas_edit_credits', ''));
-        foreach ([$imageCredits, $videoCredits, $canvasCredits] as $credits) {
-            if (!preg_match('/^\d+$/', $credits) || (int) $credits > 1000000) {
-                return Web::redirect('/admin/pricing', '费用必须是 0 到 1000000 之间的整数。', 'error');
-            }
+        if (!preg_match('/^\d+$/', $imageCredits) || (int) $imageCredits > 1000000) {
+            return Web::redirect('/admin/pricing', '费用必须是 0 到 1000000 之间的整数。', 'error');
         }
 
         $settings->setMany([
             'image_generation_credits' => $imageCredits,
-            'video_generation_credits_per_second' => $videoCredits,
-            'canvas_edit_credits' => $canvasCredits,
-            'product_recognition_credits' => '0',
-            'prompt_optimization_credits' => '0',
         ], (int) $admin['id']);
         Audit::log('admin', (int) $admin['id'], 'pricing.settings.update', 'system_settings', null, $this->request->ip(), [
             'image_generation_credits' => (int) $imageCredits,
-            'video_generation_credits_per_second' => (int) $videoCredits,
-            'canvas_edit_credits' => (int) $canvasCredits,
-            'product_recognition_credits' => 0,
-            'prompt_optimization_credits' => 0,
         ]);
 
         return Web::redirect('/admin/pricing', '计费设置已保存，新任务将按新价格计费。');

@@ -24,13 +24,15 @@ if (is_file($root . '/public/static/theme-init.js')) {
 }
 
 $activeStyles = [
+    'design-tokens.css',
     'app.css',
-    'experience.css',
+    'auth.css',
     'landing.css',
     'merchant-studio.css',
+    'product-launch-workbench.css',
+    'free-create-workbench.css',
     'admin-shell.css',
-    'canvas-studio.css',
-    'design-tokens.css',
+    'creative-editor-studio.css',
 ];
 foreach ($activeStyles as $stylesheet) {
     $source = (string) file_get_contents($root . '/public/static/' . $stylesheet);
@@ -65,20 +67,23 @@ foreach ($activeScripts as $script) {
 $tokens = (string) file_get_contents($root . '/public/static/design-tokens.css');
 foreach ([
     'color-scheme: light',
-    '--ds-bg: #f4f6fa',
+    '--ds-bg: #f5f7fb',
     '--ds-surface: #ffffff',
-    '--ds-border: #e2e7ef',
-    '--ds-text: #182230',
-    '--ds-primary: #3656d4',
-    '--tooltip-bg: #1f2329',
-    '--preview-stage-bg: #111722',
-    '--canvas-stage-bg: #111722',
-    '.merchant-studio-topbar',
-    '.admin-topnav',
+    '--ds-border: #e1e6ef',
+    '--ds-text: #151923',
+    '--ds-primary: #3156d9',
+    '--tooltip-bg: #1f2430',
+    '--preview-stage-bg: #161b25',
+    '--canvas-stage-bg: #e9edf4',
 ] as $singleThemeContract) {
     if (!str_contains($tokens, $singleThemeContract)) {
         throw new RuntimeException("Single enterprise theme is missing {$singleThemeContract}.");
     }
+}
+$merchantCss = (string) file_get_contents($root . '/public/static/merchant-studio.css');
+$adminShellCss = (string) file_get_contents($root . '/public/static/admin-shell.css');
+if (!str_contains($merchantCss, '.merchant-studio-topbar') || !str_contains($adminShellCss, '.admin-topnav')) {
+    throw new RuntimeException('Single enterprise shell is missing the merchant or admin top bar.');
 }
 
 $adminHeader = (string) file_get_contents($root . '/view/partials/admin_header.php');
@@ -114,12 +119,11 @@ foreach ([
 }
 foreach ([
     '.admin-task-reminder-panel',
-    '.admin-task-reminder-state.empty',
+    '.admin-task-reminder-state {',
     '.admin-task-reminder-state.error',
-    '.admin-account-menu[open] > summary',
-    '.admin-account-menu > summary:hover',
-    '.admin-account-menu > summary:focus-visible',
-    'line-height: 1',
+    '.admin-account-menu > summary {',
+    'min-width: 44px',
+    'min-height: 44px',
 ] as $taskVisualContract) {
     if (!str_contains($adminCss, $taskVisualContract)) {
         throw new RuntimeException("Task/account visual state misses {$taskVisualContract}.");

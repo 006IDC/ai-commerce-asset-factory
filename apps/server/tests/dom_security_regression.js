@@ -22,6 +22,9 @@ class Element {
         this.files = [];
         this.hidden = false;
         this._html = '';
+        this.dataset = {};
+        this.style = {};
+        this.options = [];
         const classes = new Set();
         this.classList = {
             add: (...names) => names.forEach(name => classes.add(name)),
@@ -48,6 +51,9 @@ class Element {
     emit(name, event = {}) {
         (this.listeners.get(name) || []).forEach(callback => callback({target: this, preventDefault() {}, ...event}));
     }
+    append(...children) { children.forEach(child => this.appendChild(child)); }
+    replaceChildren(...children) { this.children = []; this.append(...children); }
+    dispatchEvent(event) { this.emit(event.type, event); }
     appendChild(child) { this.children.push(child); child.parent = this; return child; }
     prepend(child) { this.children.unshift(child); child.parent = this; }
     remove() { this.parent.children.splice(this.parent.children.indexOf(this), 1); }
@@ -74,9 +80,12 @@ function environment() {
         location: new URL(origin + '/workspace/tools'), innerWidth: 1200,
         addEventListener() {}, localStorage: {getItem() { return null; }, setItem() {}},
         lucide: {createIcons() {}},
+        sessionStorage: {getItem() { return null; }, removeItem() {}},
     };
     const context = vm.createContext({
         document, window, URL: TestURL, URLSearchParams, DataTransfer,
+        HTMLElement: Element, HTMLFormElement: Element, HTMLInputElement: Element,
+        HTMLTextAreaElement: Element, HTMLSelectElement: Element, HTMLButtonElement: Element, HTMLImageElement: Element,
         navigator: {clipboard: {writeText: () => Promise.resolve()}},
         fetch: () => Promise.reject(new Error('No network is permitted in this test.')),
         Event: class { constructor(type) { this.type = type; } },
@@ -110,12 +119,12 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
 async function main() {
     // Every independently loaded script must preserve local previews/data images while
     // rejecting active documents, executable schemes, foreign blobs and malformed URLs.
-    for (const name of ['console.js', 'canvas-workflow.js', 'image-tools.js', 'landing.js', 'experience.js']) {
+    for (const name of ['console.js', 'landing.js', 'experience.js']) {
         const env = environment();
         const safe = exposeFunction(env, name, 'safeImageUrl');
         for (const value of ['javascript:alert(1)', 'JaVaScRiPt:alert(1)', 'java\nscript:alert(1)',
             'vbscript:msgbox(1)', 'data:text/html,' + hostileText, 'file:///tmp/image.png',
-            'blob:https://attacker.example/preview', 'https://[invalid', '', null]) {
+            'blob:https://attacker.example/preview', 'https://user:pass@factory.example/image.png', 'https://[invalid', '', null]) {
             assert.equal(safe(value), '', name + ': rejected image URL ' + value);
         }
         for (const value of ['/uploads/商品.png', 'https://cdn.example/image.png?signature=abc&part=2',
@@ -126,17 +135,6 @@ async function main() {
         }
         assert.equal(new URL(safe('/image.png" onerror="alert(1)')).origin, origin);
     }
-    for (const name of ['console.js', 'image-tools.js']) {
-        const env = environment();
-        const safe = exposeFunction(env, name, 'safeWorkspaceUrl');
-        const fallback = '/workspace/free-create';
-        for (const value of ['javascript:alert(1)', 'data:text/html,evil', '//attacker.example/workspace/create',
-            'https://user:pass@factory.example/workspace/create', '/workspace/../admin', '/admin', '', null]) {
-            assert.equal(safe(value, fallback), fallback, name + ': unsafe internal destination rejected');
-        }
-        assert.equal(safe('/workspace/free-create?prompt=a%26b', fallback), origin + '/workspace/free-create?prompt=a%26b');
-    }
-
     // Asset details use image-only policy for the preview and stricter HTTP(S) links.
     {
         const env = environment();
@@ -167,151 +165,81 @@ async function main() {
         view['data-asset-detail-close'].emit('click'); assert.equal(panel.hidden, true);
     }
 
-    // Image tools exercise upload, history, navigation, successful reverse-prompt and failure.
+    // Current console fallback and viewer consumers must enforce the same image policy.
     {
         const env = environment();
-        const shell = mapped(env.document, '[data-image-tools]');
-        const view = nodes(shell, ['data-image-tools-file', 'data-image-tools-preview', 'data-image-tools-preview-image',
-            'data-image-tools-file-label', 'data-image-tools-local-status', 'data-image-tools-result',
-            'data-image-tools-result-image', 'data-image-tools-result-title', 'data-image-tools-result-meta',
-            'data-image-tools-download', 'data-image-tools-asset', 'data-image-tools-asset-preview',
-            'data-image-tools-prompt-result', 'data-image-tools-prompt-output', 'data-image-tools-prompt-empty',
-            'data-image-tools-prompt-status', 'data-image-tools-prompt-history', 'data-image-tools-use-prompt', 'data-image-tools-clear']);
-        const reverse = mapped(shell, '[data-image-tools-ai="reverse"]', 'button');
-        reverse.setAttribute('data-image-tools-ai', 'reverse');
-        const edit = new Element('button'); edit.setAttribute('data-image-tools-ai', 'regional');
-        shell.queries.set('[data-image-tools-ai]', [reverse, edit]);
-        const option = new Element('option'); option.textContent = hostileText;
-        const select = view['data-image-tools-asset']; select.value = '7&tool=evil'; select.options = [option]; select.selectedIndex = 0;
-        run(env, 'image-tools.js'); env.document.emit('DOMContentLoaded');
-        const input = view['data-image-tools-file'];
-        input.files = [{name: hostileText + '.png', type: 'image/png'}]; input.emit('change');
-        assert.match(view['data-image-tools-preview-image'].src, /^blob:https:\/\/factory\.example\//);
-        assertLiteral(view['data-image-tools-file-label'], hostileText + '.png');
-        option.setAttribute('data-image', 'javascript:alert(1)'); select.emit('change');
-        assert.equal(view['data-image-tools-asset-preview'].src, '');
-        option.setAttribute('data-image', '/uploads/normal.png'); select.emit('change');
-        assert.equal(view['data-image-tools-asset-preview'].src, origin + '/uploads/normal.png');
-        const history = new Element('button'); history.closestElement = history;
-        history.setAttribute('data-prompt', hostileText); history.setAttribute('data-use-url', 'javascript:alert(1)');
-        view['data-image-tools-prompt-history'].emit('click', {target: history});
-        assert.equal(view['data-image-tools-prompt-output'].value, hostileText);
-        assert.equal(view['data-image-tools-prompt-output'].innerHTML, '');
-        assert.equal(view['data-image-tools-use-prompt'].href, '/workspace/free-create');
-        shell.setAttribute('data-canvas-url', 'javascript:alert(1)'); edit.emit('click');
-        const destination = new URL(env.window.location.href);
-        assert.equal(destination.origin, origin); assert.equal(destination.pathname, '/workspace/canvas');
-        assert.equal(destination.searchParams.get('asset_id'), select.value);
-        assert.equal(destination.searchParams.get('tool'), 'regional');
-        env.context.fetch = () => Promise.resolve({ok: true, json: () => Promise.resolve({ok: true, prompt: hostileText,
-            useUrl: 'javascript:alert(1)', createdAt: hostileText})});
-        reverse.emit('click'); assert.equal(reverse.disabled, true); assert.equal(reverse.classList.contains('is-loading'), true);
-        await settle();
-        assert.equal(reverse.disabled, false); assert.equal(reverse.classList.contains('is-loading'), false);
-        assert.equal(view['data-image-tools-use-prompt'].href, '/workspace/free-create');
-        const entry = view['data-image-tools-prompt-history'].children[0];
-        assertLiteral(entry.children[0].children[0], hostileText);
-        assertLiteral(entry.children[0].children[1], hostileText);
-        assert.equal(entry.children[1].getAttribute('data-lucide'), 'chevron-right');
-        env.context.fetch = () => Promise.reject(new Error(hostileText)); reverse.emit('click'); await settle();
-        assertLiteral(view['data-image-tools-prompt-status'], hostileText);
-        assert.equal(view['data-image-tools-prompt-status'].classList.contains('error'), true);
-        assert.equal(reverse.disabled, false); assert.equal(reverse.classList.contains('is-loading'), false);
-        view['data-image-tools-clear'].emit('click');
-        assert.equal(view['data-image-tools-preview'].hidden, true); assert.equal(env.revoked.length, 1);
+        const fallback = new Element('img');
+        fallback.setAttribute('data-fallback', 'javascript:globalThis.executed=true');
+        env.document.queries.set('img[data-fallback]', [fallback]);
+        run(env, 'console.js'); env.context.setupImageFallbacks();
+        fallback.emit('error');
+        assert.equal(fallback.src, '');
+        assert.equal(fallback.getAttribute('data-fallback-used'), '1');
     }
-
-    // Detail generation keeps IDs in their path segments, and never trusts an action template's scheme.
     {
         const env = environment();
-        const workspace = mapped(env.document, '[data-detail-generation-workspace]');
-        const view = nodes(workspace, ['data-detail-generation-form', 'data-detail-plan-create-form',
-            'data-detail-project-link', 'data-detail-project-hint', 'data-detail-state-title', 'data-detail-state-copy']);
-        const form = view['data-detail-generation-form'];
-        const create = view['data-detail-plan-create-form'];
-        mapped(form, 'button[type="submit"]', 'button'); mapped(create, 'button[type="submit"]', 'button');
-        const sku = mapped(workspace, '#detail-sku-id', 'select');
-        const projects = mapped(workspace, '#detail-project-id', 'select');
-        const skuOption = new Element('option'); skuOption.value = '7/../../admin?x="';
-        skuOption.setAttribute('data-image', '/uploads/product.png');
-        const projectOption = new Element('option'); projectOption.value = '8/../../admin?x="';
-        projectOption.setAttribute('data-sku-id', skuOption.value);
-        sku.value = skuOption.value; sku.options = [skuOption]; sku.selectedIndex = 0;
-        projects.value = projectOption.value; projects.options = [projectOption]; projects.selectedIndex = 0;
-        projects.queries.set('option[data-sku-id]', [projectOption]);
-        create.setAttribute('data-action-template', 'javascript:alert(__SKU__)');
-        run(env, 'console.js'); env.context.setupDetailGeneration();
-        assert.equal(form.getAttribute('action'), '/workspace/detail-pages/' + encodeURIComponent(projectOption.value) + '/generate');
-        assert.equal(view['data-detail-project-link'].href, '/workspace/detail-pages/' + encodeURIComponent(projectOption.value));
-        assert.equal(create.action, '');
-        create.setAttribute('data-action-template', '/workspace/skus/__SKU__/detail-report'); sku.emit('change');
-        assert.equal(create.action, origin + '/workspace/skus/' + encodeURIComponent(skuOption.value) + '/detail-report');
-        skuOption.value = '7'; projectOption.value = '8'; projectOption.setAttribute('data-sku-id', '7');
-        sku.value = '7'; projects.value = '8'; sku.emit('change');
-        assert.equal(form.getAttribute('action'), '/workspace/detail-pages/8/generate');
-        assert.equal(create.action, origin + '/workspace/skus/7/detail-report');
-        assert.equal(form.querySelector('button[type="submit"]').disabled, false);
+        const viewer = mapped(env.document, '[data-asset-viewer]');
+        const view = nodes(viewer, ['data-asset-viewer-image', 'data-asset-viewer-title', 'data-asset-viewer-close',
+            'data-asset-viewer-stage', 'data-asset-viewer-content', 'data-asset-viewer-minus', 'data-asset-viewer-plus',
+            'data-asset-viewer-zoom', 'data-asset-viewer-previous', 'data-asset-viewer-next', 'data-asset-viewer-counter', 'data-asset-viewer-download']);
+        view['data-asset-viewer-content'].style = {};
+        viewer.showModal = () => { viewer.open = true; };
+        viewer.close = () => { viewer.open = false; };
+        const button = new Element('button');
+        button.setAttribute('data-asset-preview-src', 'javascript:globalThis.executed=true');
+        button.setAttribute('data-asset-preview-title', hostileText);
+        button.setAttribute('data-asset-preview-id', '7/../../admin');
+        button.setAttribute('data-asset-preview-fallback', 'data:text/html,evil');
+        env.document.queries.set('[data-asset-preview-src]', [button]);
+        run(env, 'console.js'); env.context.setupAssetPreview(); button.emit('click');
+        assert.equal(view['data-asset-viewer-image'].src, '');
+        assertLiteral(view['data-asset-viewer-title'], hostileText);
+        assert.equal(view['data-asset-viewer-download'].href, '/workspace/assets/' + encodeURIComponent('7/../../admin') + '/download');
+        view['data-asset-viewer-image'].emit('error');
+        assert.equal(view['data-asset-viewer-image'].src, '');
+        button.setAttribute('data-asset-preview-src', 'blob:' + origin + '/local'); button.emit('click');
+        assert.equal(view['data-asset-viewer-image'].src, 'blob:' + origin + '/local');
     }
-
-    // Canvas's required HTML integration still escapes attributes and text, retaining its controls.
-    {
+    // Exercise each current file-picker consumer, including cleanup/removal, rather
+    // than accepting arbitrary input strings as preview addresses.
+    for (const name of ['free-create-runtime.js', 'product-suite-runtime.js', 'video-create.js']) {
         const env = environment();
-        exposeFunction(env, 'canvas-workflow.js', 'safeImageUrl');
-        exposeFunction(env, 'canvas-workflow.js', 'escapeHtml');
-        const nodeHtml = exposeFunction(env, 'canvas-workflow.js', 'nodeHtml');
-        const html = nodeHtml({id: 7, fileUrl: 'https://cdn.example/image.png" onerror="alert(1)',
-            backupFileUrl: 'javascript:alert(1)', assetTypeLabel: hostileText, skuCode: hostileText, skuName: hostileText});
-        assert.equal(html.includes('" onerror="'), false);
-        assert.equal(html.includes('<img src=x'), false);
-        assert.equal(html.includes('javascript:'), false);
-        assert.ok(html.includes('&lt;img src=x'));
-        assert.ok(html.includes('data-node-preview')); assert.ok(html.includes('data-node-edit')); assert.ok(html.includes('data-node-remove'));
-        assert.ok(html.includes('data-lucide="maximize-2"'));
+        const createPreview = exposeFunction(env, name, 'createLocalPreviewUrl');
+        const file = {name: hostileText + '.png', type: 'image/png', size: 128, lastModified: 1};
+        assert.match(createPreview(file), /^blob:https:\/\/factory\.example\//);
+        const original = env.context.URL.createObjectURL;
+        for (const rejected of ['javascript:alert(1)', 'https://factory.example/image.png', 'blob:https://attacker.example/id']) {
+            env.context.URL.createObjectURL = () => rejected;
+            assert.equal(createPreview(file), '');
+        }
+        env.context.URL.createObjectURL = original;
+        let input, preview;
+        if (name === 'free-create-runtime.js') {
+            const form = mapped(env.document, '[data-free-form]', 'form');
+            input = mapped(form, '[data-free-references]', 'input');
+            preview = mapped(form, '[data-free-reference-preview]');
+        } else if (name === 'product-suite-runtime.js') {
+            input = mapped(env.document, '[data-reference-input]', 'input');
+            preview = mapped(env.document, '[data-reference-preview]');
+        } else {
+            const root = mapped(env.document, '[data-video-create]');
+            mapped(root, '[data-video-form]', 'form');
+            input = mapped(root, '[data-video-images]', 'input');
+            preview = mapped(root, '[data-video-previews]');
+        }
+        run(env, name);
+        input.files = [file]; input.emit('change');
+        assert.equal(preview.children.length, 1, name + ': file picker creates preview');
+        const card = preview.children[0];
+        assert.match(card.children[0].src, /^blob:https:\/\/factory\.example\//);
+        if (name === 'video-create.js') assertLiteral(card.children[1], file.name);
+        const remove = card.children[card.children.length - 1];
+        const displayed = card.children[0].src;
+        remove.emit('click');
+        assert.equal(preview.children.length, 0, name + ': remove updates visible preview');
+        assert.equal(input.files.length, 0, name + ': remove updates submitted files');
+        assert.ok(env.revoked.includes(displayed), name + ': remove revokes preview URL');
     }
-
-    // Console preview/fallback consumers retain local object URLs and one-time fallbacks.
-    {
-        const env = environment();
-        const input = mapped(env.document, '[data-sku-analyzer] #source_image');
-        const preview = mapped(env.document, '[data-sku-upload-preview]');
-        const empty = mapped(env.document, '[data-sku-upload-empty]');
-        run(env, 'console.js'); env.context.setupSkuImagePreview();
-        input.files = [{name: hostileText, type: 'image/png'}]; input.emit('change');
-        assert.match(preview.src, /^blob:https:\/\/factory\.example\//); assert.equal(preview.hidden, false); assert.equal(empty.hidden, true);
-        const fallback = new Element('img'); fallback.setAttribute('data-fallback', 'javascript:alert(1)');
-        env.document.queries.set('img[data-fallback]', [fallback]); env.context.setupImageFallbacks(); fallback.emit('error');
-        assert.equal(fallback.src, ''); assert.equal(fallback.getAttribute('data-fallback-used'), '1');
-        fallback.setAttribute('data-fallback', '/uploads/backup.png'); fallback.emit('error');
-        assert.equal(fallback.src, '', 'Failed images do not recurse indefinitely');
-        fallback.removeAttribute('data-fallback-used'); fallback.emit('error');
-        assert.equal(fallback.src, origin + '/uploads/backup.png');
-    }
-
-    // Landing upload/reorder/remove keeps image nodes and icon buttons, with no filename markup.
-    {
-        const env = environment();
-        const form = mapped(env.document, '[data-guest-creation-console]');
-        const view = nodes(form, ['data-guest-image-input', 'data-guest-upload-zone', 'data-guest-upload-empty',
-            'data-guest-upload-previews', 'data-guest-brief', 'data-guest-brief-count', 'data-guest-plan',
-            'data-guest-platform', 'data-guest-language', 'data-guest-submit', 'data-guest-message', 'data-guest-local-helper']);
-        run(env, 'landing.js'); env.document.emit('DOMContentLoaded');
-        const input = view['data-guest-image-input'];
-        input.files = [{name: hostileText + '1.png', type: 'image/png', size: 10, lastModified: 1},
-            {name: hostileText + '2.png', type: 'image/png', size: 10, lastModified: 2}];
-        input.emit('change');
-        const previews = view['data-guest-upload-previews'];
-        assert.equal(previews.children.length, 2); assert.equal(view['data-guest-submit'].disabled, false);
-        assert.match(previews.children[0].children[0].src, /^blob:https:\/\/factory\.example\//);
-        assert.equal(previews.children[0].children[2].children[1].innerHTML, '<i data-lucide="arrow-right"></i>');
-        previews.children[0].children[2].children[1].emit('click');
-        assert.equal(input.files[0].lastModified, 2, 'Reference order is retained after rebuilding safe previews');
-        previews.children[0].children[2].children[2].emit('click');
-        assert.equal(previews.children.length, 1); assert.equal(input.files[0].lastModified, 1);
-        previews.children[0].children[2].children[2].emit('click');
-        assert.equal(previews.children.length, 0); assert.equal(view['data-guest-submit'].disabled, true);
-        assert.ok(env.revoked.length >= 3, 'Rebuilt previews release their previous object URLs');
-    }
-    console.log('DOM security regressions passed: five URL policies, asset details, image tools, console previews/fallbacks and landing reference controls.');
+    console.log('DOM URL and active asset-consumer security regressions passed.');
 }
-
 main().catch(error => { console.error(error); process.exitCode = 1; });

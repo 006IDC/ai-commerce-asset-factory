@@ -157,7 +157,7 @@ final class AdminPlans extends BaseController
         $dailyLimit = (int) $this->request->post('daily_generation_limit', -1);
         $sortOrder = (int) $this->request->post('sort_order', 0);
         $generationUnlimited = $this->request->post('generation_unlimited') ? 1 : 0;
-        $recognitionUnlimited = $this->request->post('recognition_unlimited') ? 1 : 0;
+        $recognitionUnlimited = 0;
         $skuLimit = (int) $this->request->post('sku_limit', 0);
         $batchImageLimit = (int) $this->request->post('batch_image_limit', 0);
         $concurrentJobLimit = (int) $this->request->post('concurrent_job_limit', 0);
@@ -181,10 +181,6 @@ final class AdminPlans extends BaseController
             || $concurrentJobLimit < 0 || $concurrentJobLimit > 100) {
             throw new \RuntimeException('店铺数、SKU 数、单次批量或并发任务限额不符合要求。');
         }
-        if ($generationUnlimited !== 1 && $recognitionUnlimited !== 1) {
-            throw new \RuntimeException('套餐至少需要包含一项会员权益。');
-        }
-
         return [
             'code' => $code,
             'name' => $name,

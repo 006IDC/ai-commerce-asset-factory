@@ -105,7 +105,17 @@ $assert(!empty($wrappedReport['ok'])
     && count((array) ($wrappedReport['data']['screen_plan'] ?? [])) === count($screens),
     'A product_report envelope must preserve its sibling ten-screen plan.');
 
-$source = (string) file_get_contents(dirname(__DIR__) . '/app/service/NewApiClient.php');
+$source = implode("\n", array_map(
+    static fn (string $file): string => (string) file_get_contents(dirname(__DIR__) . '/app/service/' . $file),
+    [
+        'NewApiClient.php',
+        'NewApiCapabilityTests.php',
+        'NewApiVisionPlanning.php',
+        'NewApiPromptSafety.php',
+        'NewApiCapabilityTransport.php',
+        'NewApiMediaFacade.php',
+    ]
+));
 foreach (['fact_ledger', 'reference_classifications', 'consistency_constraints', 'evidence_density'] as $retiredContract) {
     $assert(!str_contains($source, $retiredContract), "Retired vision contract remains: {$retiredContract}.");
 }

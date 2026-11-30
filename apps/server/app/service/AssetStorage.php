@@ -95,25 +95,83 @@ final class AssetStorage
         return $this->storeRecord($config, $key, $content, $mime);
     }
 
-    public function downloadVideo(string $url): array
+    public function storeVideoReference(int $merchantId, string $content): string
+    {
+        $id = bin2hex(random_bytes(16));
+        $path = $this->videoReferencePath($merchantId, $id);
+        $dir = dirname($path);
+        if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) {
+            throw new RuntimeException('参考图暂时无法保存。');
+        }
+        $written = file_put_contents($path, $content, LOCK_EX);
+        if ($written !== strlen($content)) {
+            @unlink($path);
+            throw new RuntimeException('参考图暂时无法保存。');
+        }
+        return $id;
+    }
+
+    public function readVideoReference(int $merchantId, string $id): string
+    {
+        $path = $this->videoReferencePath($merchantId, $id);
+        $content = is_file($path) ? file_get_contents($path, false, null, 0, VideoJobRequest::MAX_IMAGE_BYTES + 1) : false;
+        if (!is_string($content)) {
+            throw new RuntimeException('参考图暂时无法读取。');
+        }
+        return $content;
+    }
+
+    public function deleteVideoReference(int $merchantId, string $id): void
+    {
+        $path = $this->videoReferencePath($merchantId, $id);
+        if (is_file($path) && !unlink($path)) {
+            throw new RuntimeException('参考图暂时无法清理。');
+        }
+    }
+
+    public function cleanupExpiredVideoReferences(int $limit = 50): void
+    {
+        $root = app()->getRuntimePath() . 'video-references';
+        if (!is_dir($root)) {
+            return;
+        }
+        $cutoff = time() - 7 * 86400;
+        foreach (new \FilesystemIterator($root, \FilesystemIterator::SKIP_DOTS) as $merchant) {
+            if (!$merchant->isDir() || $merchant->isLink() || !ctype_digit($merchant->getFilename())) {
+                continue;
+            }
+            foreach (new \FilesystemIterator($merchant->getPathname(), \FilesystemIterator::SKIP_DOTS) as $reference) {
+                if ($reference->isFile() && !$reference->isLink() && $reference->getMTime() < $cutoff
+                    && preg_match('/^[a-f0-9]{32}$/D', $reference->getFilename()) && @unlink($reference->getPathname())) {
+                    if (--$limit <= 0) {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    private function videoReferencePath(int $merchantId, string $id): string
+    {
+        if ($merchantId <= 0 || !preg_match('/^[a-f0-9]{32}$/D', $id)) {
+            throw new RuntimeException('参考图标识无效。');
+        }
+        return app()->getRuntimePath() . 'video-references/' . $merchantId . '/' . $id;
+    }
+
+    public function downloadVideo(string $url, int $maxBytes = 200 * 1024 * 1024): array
     {
         $target = RemoteMediaUrlGuard::publicHttpsTarget($url);
         $content = '';
-        $responseType = '';
         $curl = curl_init($target['url']);
         curl_setopt_array($curl, [
             CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_PROXY => '',
             CURLOPT_RESOLVE => $target['resolve'],
             CURLOPT_CONNECTTIMEOUT => 10,
             CURLOPT_TIMEOUT => 300,
-            CURLOPT_HEADERFUNCTION => static function ($curl, string $header) use (&$responseType): int {
-                if (stripos($header, 'Content-Type:') === 0) {
-                    $responseType = trim(explode(';', substr($header, 13), 2)[0]);
-                }
-                return strlen($header);
-            },
-            CURLOPT_WRITEFUNCTION => static function ($curl, string $chunk) use (&$content): int {
-                if (strlen($content) + strlen($chunk) > 200 * 1024 * 1024) {
+            CURLOPT_WRITEFUNCTION => static function ($curl, string $chunk) use (&$content, $maxBytes): int {
+                if (strlen($content) + strlen($chunk) > $maxBytes) {
                     return 0;
                 }
                 $content .= $chunk;
@@ -126,8 +184,7 @@ final class AssetStorage
         if ($ok === false || $status < 200 || $status >= 300 || $content === '') {
             throw new RuntimeException('下载生成视频失败：' . ($error ?: 'HTTP ' . $status));
         }
-        $detected = (new \finfo(FILEINFO_MIME_TYPE))->buffer($content) ?: '';
-        $mime = in_array($detected, ['video/mp4', 'video/webm'], true) ? $detected : strtolower($responseType);
+        $mime = (new \finfo(FILEINFO_MIME_TYPE))->buffer($content) ?: '';
         if (!in_array($mime, ['video/mp4', 'application/mp4', 'video/webm'], true)) {
             throw new RuntimeException('上游返回的内容不是可识别的视频文件');
         }

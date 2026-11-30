@@ -2,40 +2,20 @@
 
 ## ThinkPHP
 
-- Project: <https://github.com/top-think/framework>
-- License: Apache-2.0
-- The application is built on ThinkPHP 8. Framework notices are preserved in `apps/server/LICENSE.txt` and dependency metadata.
+The PHP application uses ThinkPHP 8, licensed under Apache-2.0. Framework notices remain in `apps/server/LICENSE.txt` and the Composer packages. The repository's original Apache LICENSE and NOTICE are preserved.
 
 ## Sub2API interoperability
 
-- Project: <https://github.com/Wei-Shaw/sub2api>
-- License: LGPL-3.0
-- Sub2API is an independently deployed gateway. Its server, frontend, database and credentials are not bundled here.
-
-## ComfyUI interoperability
-
-- Project: <https://github.com/Comfy-Org/ComfyUI>
-- License: GPL-3.0
-- ComfyUI is an independently deployed canvas-editing runtime and is not bundled here.
-
-## Fabric.js
-
-- Project: <https://github.com/fabricjs/fabric.js>
-- License: MIT
-- Bundled browser files retain the upstream license in `apps/server/public/static/vendor/fabric/LICENSE`.
-
-## Drawflow
-
-- Project: <https://github.com/jerosoler/Drawflow>
-- License: MIT
-- Bundled browser files retain their upstream notices.
+Sub2API (`https://github.com/Wei-Shaw/sub2api`, LGPL-3.0) is independently deployed. Its server, frontend, account data and credentials are not bundled in this distribution.
 
 ## Lucide
 
-- Project: <https://github.com/lucide-icons/lucide>
-- License: ISC
-- The web interface loads Lucide icons from a public CDN unless the deployer changes that configuration.
+Lucide icons (`https://github.com/lucide-icons/lucide`) are distributed under the ISC license. The bundled `lucide-0.468.0.min.js` retains its license in `apps/server/public/static/vendor/LUCIDE-LICENSE.txt`.
 
-## PHPMailer and Composer dependencies
+## PHP dependencies
 
-PHP dependency names, exact versions, sources and licenses are recorded in `apps/server/composer.lock`. Install dependencies from their official distributions; `vendor/` is intentionally absent from this source package.
+Exact versions, source URLs and licenses are retained in `apps/server/composer.lock` and the installed packages. The application preserves the public branch's PHPMailer 7.1.1 and Flysystem 3.35.3 dependency fixes.
+
+## Historical optional components
+
+ComfyUI, Fabric.js, Drawflow and Ark Bridge belonged to older public versions. They are no longer bundled or run by this release; their original notices remain available with their historical source revisions.

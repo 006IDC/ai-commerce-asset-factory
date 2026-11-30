@@ -61,8 +61,9 @@ $route = (string) file_get_contents($root . '/route/app.php');
 $controller = (string) file_get_contents($root . '/app/controller/MerchantProductWorkspace.php');
 $view = (string) file_get_contents($root . '/view/merchant/sku_workbench.php');
 $generationView = (string) file_get_contents($root . '/view/merchant/generate.php');
-$merchantController = (string) file_get_contents($root . '/app/controller/Merchant.php');
-$console = (string) file_get_contents($root . '/public/static/console.js');
+$merchantController = (string) file_get_contents($root . '/app/controller/MerchantGeneration.php');
+$console = (string) file_get_contents($root . '/public/static/console.js')
+    . (string) file_get_contents($root . '/public/static/generation-workbench.js');
 $promptView = (string) file_get_contents($root . '/view/admin/prompt_business.php');
 $visionQueue = (string) file_get_contents($root . '/app/service/VisionTaskQueue.php');
 
@@ -77,12 +78,15 @@ foreach (['fact-task', 'reference-role', 'fact_response', 'product_profile_json'
     $assert(!str_contains($view . $controller, $retired), "Retired product-contract UI remains: {$retired}.");
 }
 $assert(!str_contains($view, 'sku-section-tabs'), 'The compact workbench must not render the historical four-page tab shell.');
-$assert(str_contains($view, '这些字段不是出图审批门槛'), 'The report must be presented as an editable commerce record rather than a generation gate.');
+$assert(str_contains($view, '建议优先核对关键信息')
+    && !str_contains($view, '审批门槛')
+    && !str_contains($view, '不需要逐条审批'),
+    'The report must use merchant-facing editable commerce copy without internal approval language.');
 $assert(substr_count($generationView, '<strong>先预览 1 张</strong>') === 2, 'Bundle and listing-image entry points must recommend a one-image preview.');
 $assert(str_contains($generationView, 'data-launch-action-value="preview"') && str_contains($generationView, 'data-launch-action-value="full"'), 'Preview and full actions must remain machine-distinguishable.');
 $assert(str_contains($console, "form.getAttribute('data-creative-ready') === '0'") && str_contains($console, 'event.stopImmediatePropagation()'), 'Client submission must keep the minimal readiness guard.');
 $assert(str_contains($merchantController, "'mode' => \$launchAction === 'preview' ? 'first_image_preview' : 'normal'"), 'Listing preview must persist an explicit first-image task mode.');
-$assert(str_contains($promptView, '查看完整模板') && str_contains($promptView, '编辑模板'), 'Prompt administration must focus on a complete task-specific prompt body.');
+$assert(str_contains($promptView, '模板正文') && str_contains($promptView, '保存模板') && str_contains($promptView, 'prompt-inline-editor'), 'Prompt administration must edit and save the complete task-specific prompt body in one workspace.');
 $assert(!str_contains($promptView, '当前生产配置编译') && !str_contains($promptView, '前置约束最终内容') && !str_contains($promptView, '尾部限制最终内容'), 'Prompt administration must not expose the retired three-segment compiler.');
 $assert(str_contains($visionQueue, 'analyzeDetailPageProduct(')
     && !str_contains($visionQueue, 'buildDetailPagePlan(')

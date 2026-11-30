@@ -6,7 +6,6 @@ on:
       - 'apps/server/**'
       - 'services/**'
       - 'infra/**'
-      - '.env.example'
       - 'docker-compose.yml'
       - '.github/workflows/server-ci.yml'
   pull_request:
@@ -20,45 +19,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Keep this required check ID for the existing branch protection policy.
+  # It now verifies the public package boundary instead of retired Python services.
   python-services:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
-        with:
-          python-version: '3.12'
-          cache: 'pip'
-          cache-dependency-path: services/ark-bridge/requirements.txt
-
-      - name: Install system test dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y fonts-noto-cjk
-
-      - name: Install service test dependencies
-        run: |
-          python -m pip install -r services/ark-bridge/requirements.txt
-          python -m pip install Pillow==12.2.0
-
-      - name: Run Ark Bridge tests
-        working-directory: services/ark-bridge
-        run: python -m unittest test_app.py
-
-      - name: Verify encrypted credential installer
-        run: python infra/scripts/test_ark_bridge_credentials.py
-
-      - name: Verify native systemd encrypted credential round trip
-        run: sudo env ARK_CREDENTIAL_NATIVE_TEST=1 python3 infra/scripts/test_ark_bridge_credentials.py
-
-      - name: Run ComfyUI node tests
-        working-directory: services/comfyui-asset-factory-nodes
-        run: python -m unittest test_asset_factory_nodes.py
+      - name: Verify public source and configuration boundary
+        run: python3 apps/server/scripts/check-public-boundaries.py
+      - name: Verify current frontend URL policy
+        run: node apps/server/tests/dom_security_regression.js
 
   server:
     runs-on: ubuntu-latest
     defaults:
       run:
+        shell: bash
         working-directory: apps/server
 
     steps:
@@ -78,13 +54,12 @@ jobs:
 
       - name: Prepare isolated application database
         run: |
-          cp ../../.env.example .env
+          cp .example.env .env
           app_key="$(php -r "echo 'base64:'.base64_encode(random_bytes(32));")"
           sed -i "s|^APP_KEY =.*|APP_KEY = ${app_key}|" .env
           sed -i 's|^ADMIN_INITIAL_PASSWORD =.*|ADMIN_INITIAL_PASSWORD = ExampleOnly!2026|' .env
           php think app:install
           php think app:upgrade
-          ASSET_FACTORY_ALLOW_TEST_FIXTURE=1 php tests/create_public_test_fixture.php
 
       - name: Check PHP and JavaScript syntax
         run: |

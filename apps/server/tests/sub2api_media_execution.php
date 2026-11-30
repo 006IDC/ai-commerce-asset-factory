@@ -16,21 +16,42 @@ require dirname(__DIR__) . '/vendor/autoload.php';
 
 $app = (new App(dirname(__DIR__)))->initialize();
 $app->make(SchemaUpgrade::class)->run();
-$port = 26500 + random_int(0, 900);
-$log = tempnam(sys_get_temp_dir(), 'sub2api-mock-');
+$externalBaseUrl = rtrim(trim((string) getenv('SUB2API_TEST_BASE_URL')), '/');
+$port = 0;
+$log = '';
 $pipes = [];
-$process = proc_open([
-    PHP_BINARY,
-    '-S',
-    '127.0.0.1:' . $port,
-    __DIR__ . '/mock_sub2api.php',
-], [
-    0 => ['pipe', 'r'],
-    1 => ['file', $log, 'a'],
-    2 => ['file', $log, 'a'],
-], $pipes, dirname(__DIR__));
-if (!is_resource($process)) {
-    throw new RuntimeException('Unable to start Sub2API mock server.');
+$process = null;
+if ($externalBaseUrl !== '') {
+    $parts = parse_url($externalBaseUrl);
+    if (($parts['scheme'] ?? '') !== 'http'
+        || ($parts['host'] ?? '') !== '127.0.0.1'
+        || (int) ($parts['port'] ?? 0) < 1
+        || !empty($parts['path'])) {
+        throw new RuntimeException('SUB2API_TEST_BASE_URL must be a loopback HTTP origin without a path.');
+    }
+    $port = (int) $parts['port'];
+} else {
+    $port = 26500 + random_int(0, 900);
+    $externalBaseUrl = 'http://127.0.0.1:' . $port;
+    $logPath = tempnam(sys_get_temp_dir(), 'sub2api-mock-');
+    if ($logPath === false) {
+        throw new RuntimeException('Unable to allocate the Sub2API mock log.');
+    }
+    $log = $logPath;
+    $process = proc_open([
+        PHP_BINARY,
+        '-S',
+        '127.0.0.1:' . $port,
+        __DIR__ . '/mock_sub2api.php',
+    ], [
+        0 => ['pipe', 'r'],
+        1 => ['file', $log, 'a'],
+        2 => ['file', $log, 'a'],
+    ], $pipes, dirname(__DIR__));
+    if (!is_resource($process)) {
+        @unlink($log);
+        throw new RuntimeException('Unable to start Sub2API mock server.');
+    }
 }
 
 $ready = false;
@@ -46,9 +67,13 @@ do {
 } while (microtime(true) < $deadline);
 if (!$ready) {
     $detail = is_file($log) ? trim((string) file_get_contents($log)) : '';
-    proc_terminate($process);
-    proc_close($process);
-    @unlink($log);
+    if (is_resource($process)) {
+        proc_terminate($process);
+        proc_close($process);
+    }
+    if ($log !== '') {
+        @unlink($log);
+    }
     throw new RuntimeException('Sub2API mock did not start' . ($detail !== '' ? ': ' . $detail : '.'));
 }
 
@@ -63,10 +88,9 @@ try {
     $settings = $app->make(SystemSettings::class);
     $settings->setMany([
         'sub2api_enabled' => '1',
-        'sub2api_base_url' => 'http://127.0.0.1:' . $port,
+        'sub2api_base_url' => $externalBaseUrl,
         'sub2api_service_key' => 'sub2api-test-service-key',
         'sub2api_timeout_seconds' => '30',
-        'sub2api_image_async_enabled' => '0',
         'sub2api_gray_merchant_ids' => json_encode([$merchantId]),
     ], 1);
     $client = $app->make(NewApiClient::class);
@@ -346,9 +370,13 @@ try {
             fclose($pipe);
         }
     }
-    proc_terminate($process);
-    proc_close($process);
-    @unlink($log);
+    if (is_resource($process)) {
+        proc_terminate($process);
+        proc_close($process);
+    }
+    if ($log !== '') {
+        @unlink($log);
+    }
 }
 
 echo "Sub2API media execution tests completed successfully.\n";

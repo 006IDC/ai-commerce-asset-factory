@@ -10,6 +10,13 @@ use think\Response;
 
 require dirname(__DIR__) . '/vendor/autoload.php';
 
+$root = dirname(__DIR__);
+$routeConfig = (string) file_get_contents($root . '/config/route.php');
+if (!str_contains($routeConfig, "'url_route_must'        => true")
+    || is_file($root . '/app/controller/Index.php')) {
+    throw new RuntimeException('ThinkPHP implicit controller routing or the framework demo controller is still exposed.');
+}
+
 function assertSecurityRegression(bool $condition, string $message): void
 {
     if (!$condition) {
@@ -54,7 +61,7 @@ assertSecurityRegression(
 foreach (['codex-ssh.exp', 'codex-scp.exp'] as $script) {
     assertSecurityRegression(
         !is_file(dirname(__DIR__) . '/scripts/' . $script),
-        $script . ' is an internal deployment helper and must not enter the public source package.'
+        $script . ' is an internal operator helper and must not ship in the public application source.'
     );
 }
 

@@ -4,11 +4,11 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <title>管理后台登录 - AI 电商素材工厂</title>
-    <link rel="stylesheet" href="/static/app.css?v=20260803-1">
-    <link rel="stylesheet" href="/static/experience.css?v=20260731-3">
-    <link rel="stylesheet" href="/static/design-tokens.css?v=20260808-1">
-    <script defer src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
-    <script defer src="/static/console.js?v=20260803-1"></script>
+    <link rel="stylesheet" href="/static/design-tokens.css?v=20260828-1">
+    <link rel="stylesheet" href="/static/app.css?v=20260829-6">
+    <link rel="stylesheet" href="/static/auth.css?v=20260823-2">
+    <script defer src="/static/vendor/lucide-0.468.0.min.js"></script>
+    <script defer src="/static/console.js?v=20260821-2"></script>
     <script defer src="/static/experience.js?v=20260731-1"></script>
     <?php if ($geetestConfiguration['configured']): ?><script defer src="https://static.geetest.com/static/tools/gt.js"></script><?php endif; ?>
 </head>

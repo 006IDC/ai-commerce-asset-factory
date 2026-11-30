@@ -10,7 +10,7 @@ $modelStats = (array) ($catalog['stats'] ?? []);
     <div>
         <p class="eyebrow">首次配置 · 进度会自动保存</p>
         <h2>让系统可以安全开始创作</h2>
-        <p>按顺序完成网关、模型、功能、价格和提示词检查。向导不会自动发起任何付费图片或视频请求。</p>
+        <p>按顺序完成 Sub2API、图片模型、价格和提示词检查。向导不会自动发起付费请求。</p>
     </div>
     <?php if ((string) $progress['status'] === 'completed'): ?><a class="button primary" href="/admin">进入运营工作台</a><?php endif; ?>
 </div>
@@ -38,8 +38,7 @@ $modelStats = (array) ($catalog['stats'] ?? []);
         <?php if ($currentStep === 'welcome'): ?>
             <div class="ai-boundary-grid">
                 <article><strong>业务后台</strong><p>管理可用模型、功能分配、用户价格、提示词与创作功能。</p></article>
-                <article><strong>Sub2API</strong><p>管理上游账号、密钥、渠道和实际请求转发。</p></article>
-                <article><strong>ComfyUI</strong><p>只执行画布 AI 编辑工作流。</p></article>
+                <article><strong>Sub2API</strong><p>管理模型账号、密钥、可用渠道和请求转发。</p></article>
             </div>
         <?php elseif ($currentStep === 'connect_gateway'): ?>
             <div class="gateway-state <?= !empty($gateway['configured']) ? 'success' : '' ?>">
@@ -62,25 +61,22 @@ $modelStats = (array) ($catalog['stats'] ?? []);
             </div>
             <div class="button-row panel-actions"><a class="button" href="/admin/ai-settings?tab=functions">打开模型与功能设置</a></div>
         <?php elseif ($currentStep === 'verify_models'): ?>
-            <div class="gateway-state"><strong>这里只检查已有测试结果</strong><p>图片与视频真实测试可能产生上游费用，必须进入模型详情手动勾选“确认费用”后执行；向导不会代替你确认。</p></div>
+            <div class="gateway-state"><strong>这里只检查已有测试结果</strong><p>图片真实测试可能产生模型调用费用，必须进入模型详情手动确认后执行。</p></div>
             <a class="button" href="/admin/ai-settings?tab=models">查看已有检查结果</a>
         <?php elseif ($currentStep === 'set_prices'): ?>
-            <p>内部审核、识别和策划由平台承担；图片与视频按用户最终选择的模型计费。</p>
+            <p>商品套图和自由创作统一按生成图片张数计费。</p>
             <a class="button" href="/admin/ai-settings?tab=functions#model-prices">设置模型价格</a>
         <?php elseif ($currentStep === 'review_prompts'): ?>
-            <p>每个业务任务只维护一份完整提示词模板正文；不再拆分积木、候选版本或发布集合。</p>
+            <p>每种创作任务使用一份完整提示词模板，修改后可直接用于对应功能。</p>
             <a class="button" href="/admin/prompts">打开提示词</a>
         <?php elseif ($currentStep === 'first_creation'): ?>
-            <div class="gateway-state"><strong>由你决定何时发起付费测试</strong><p>可以先打开自由创作检查页面与模型选择。只有你在商户端确认提交后，才会真正进入队列和计费链。</p></div>
+            <div class="gateway-state"><strong>由你决定何时发起付费测试</strong><p>可以先打开自由创作检查页面和生成设置。只有你在商户端确认提交后，才会真正进入队列和计费链。</p></div>
             <a class="button" href="/workspace/free-create" target="_blank" rel="noopener">打开自由创作</a>
         <?php elseif ($currentStep === 'complete'): ?>
             <div class="empty-state compact"><strong>配置检查已经完成</strong><span>点击完成后进入运营工作台；以后仍可从各设置页继续调整。</span></div>
         <?php endif; ?>
     </div>
     <div class="panel-actions setup-action-row">
-        <?php if ($currentStep === 'assign_functions'): ?>
-        <form method="post" action="/admin/setup/skip-video"><input type="hidden" name="_token" value="<?= escape_html((string) $csrfToken) ?>"><button class="button" type="submit">暂不启用视频</button></form>
-        <?php endif; ?>
         <form method="post" action="/admin/setup/advance">
             <input type="hidden" name="_token" value="<?= escape_html((string) $csrfToken) ?>">
             <input type="hidden" name="step" value="<?= escape_html($currentStep) ?>">

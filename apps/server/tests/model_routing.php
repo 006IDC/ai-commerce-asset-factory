@@ -75,7 +75,6 @@ $secondaryModelId = $insertModel($secondaryModelName, [
 $seedream = Db::name('ai_models')->where('id', $primaryModelId)->find();
 $gptImage = Db::name('ai_models')->where('id', $secondaryModelId)->find();
 $originalMode = $settings->get('ai_routing_mode');
-$originalGrayIds = $settings->get('ai_routing_gray_merchant_ids');
 $originalVisionModel = $settings->get('default_vision_model');
 $originalGenerationRoute = Db::name('ai_capability_routes')->where('capability_code', AiCapability::IMAGE_GENERATION)->find();
 $originalEditRoute = Db::name('ai_capability_routes')->where('capability_code', AiCapability::IMAGE_EDIT)->find();
@@ -179,7 +178,6 @@ try {
     }
     $settings->setMany([
         'ai_routing_mode' => $originalMode,
-        'ai_routing_gray_merchant_ids' => $originalGrayIds,
         'default_vision_model' => $originalVisionModel,
     ], $adminId);
     Db::name('ai_model_capabilities')->whereIn('ai_model_id', [$primaryModelId, $secondaryModelId])->delete();

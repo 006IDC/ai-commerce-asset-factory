@@ -15,10 +15,10 @@ final class AdminOnboardingService
         'connect_gateway' => ['label' => '连接 AI 网关', 'description' => '确认 Sub2API 已启用且连接参数完整。'],
         'sync_models' => ['label' => '同步模型', 'description' => '读取 Sub2API 当前可见模型，不复制上游密钥。'],
         'recommendations' => ['label' => '确认推荐配置', 'description' => '只使用来源可见且测试通过的模型。'],
-        'assign_functions' => ['label' => '分配功能', 'description' => '为文本、视觉、安全、图片和视频分配模型。'],
-        'verify_models' => ['label' => '检查可用性', 'description' => '查看历史真实测试状态；图片与视频测试必须手动确认费用。'],
-        'set_prices' => ['label' => '设置价格', 'description' => '为商户可选模型设置点数价格。'],
-        'review_prompts' => ['label' => '确认提示词', 'description' => '检查核心提示词与灵感模板。'],
+        'assign_functions' => ['label' => '分配功能', 'description' => '为文本安全、图片安全和图片生成分配模型。'],
+        'verify_models' => ['label' => '检查可用性', 'description' => '确认安全检查与图片生成模型可以真实调用。'],
+        'set_prices' => ['label' => '设置价格', 'description' => '为商家图片生成设置点数价格。'],
+        'review_prompts' => ['label' => '确认提示词', 'description' => '检查套图和自由创作完整提示词模板。'],
         'first_creation' => ['label' => '首次创作', 'description' => '前往商户工作台发起首个测试；向导不会自动产生付费请求。'],
         'complete' => ['label' => '完成配置', 'description' => '进入运营工作台。'],
     ];
@@ -89,22 +89,6 @@ final class AdminOnboardingService
             'started_at' => $progress['started_at'] ?: $now,
             'completed_at' => $completed ? $now : null,
             'updated_at' => $now,
-        ]);
-        return $this->progress($adminId);
-    }
-
-    public function skipVideo(int $adminId): array
-    {
-        $progress = $this->progress($adminId);
-        $state = (array) $progress['step_state'];
-        $state['optional_video'] = [
-            'status' => 'skipped',
-            'completed_at' => Web::now(),
-            'details' => ['reason' => '当前不启用未经真实测试的视频模型'],
-        ];
-        Db::name('admin_onboarding_progress')->where('admin_id', $adminId)->update([
-            'step_state_json' => json_encode($state, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-            'updated_at' => Web::now(),
         ]);
         return $this->progress($adminId);
     }

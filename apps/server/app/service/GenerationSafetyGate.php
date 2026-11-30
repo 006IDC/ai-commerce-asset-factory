@@ -53,13 +53,10 @@ final class GenerationSafetyGate
                 $this->safety->enforceText($merchant, $user, (string) $entry['content'], (string) $entry['source'], $ipAddress);
             }
             if ($input['images'] !== []) {
-                $this->safety->enforceImages(
-                    $merchant,
-                    $user,
-                    array_values(array_map(static fn (array $entry): array => (array) $entry['content'], $input['images'])),
-                    'generation_frozen_references',
-                    $ipAddress
-                );
+                $images = array_map(static fn (array $entry): array => (array) $entry['content'], $input['images']);
+                foreach (array_chunk($images, 6) as $batch) {
+                    $this->safety->enforceImages($merchant, $user, $batch, 'generation_frozen_references', $ipAddress);
+                }
             }
             $this->markPassed($job, $this->coverage($input));
             return ['job' => $job, 'status' => 'passed'];
@@ -81,7 +78,9 @@ final class GenerationSafetyGate
     private function claimNext(): ?array
     {
         $now = Web::now();
-        $candidateIds = Db::name('generation_jobs')->where('status', 'queued')
+        $query = Db::name('generation_jobs')->where('status', 'queued');
+        VideoJobRequest::activeJobs($query);
+        $candidateIds = $query
             ->whereIn('safety_status', ['pending', 'retrying'])
             ->where(static function ($query) use ($now): void {
                 $query->whereNull('safety_next_retry_at')->whereOr('safety_next_retry_at', '<=', $now);
@@ -119,6 +118,17 @@ final class GenerationSafetyGate
         $images = [];
         $platform = (string) $job['platform'];
 
+        if (VideoJobRequest::isVideo($job)) {
+            $request = VideoJobRequest::context($job);
+            $texts[] = ['source' => 'video_description', 'content' => (string) $request['prompt']];
+            if ($includeImages) {
+                foreach (VideoJobRequest::readReferences($request, (int) $job['merchant_id'], $this->storage) as $index => $reference) {
+                    $images[] = ['source' => 'video_reference_' . ($index + 1), 'content' => $reference];
+                }
+            }
+            return compact('texts', 'images');
+        }
+
         if ($platform === 'free') {
             $free = Db::name('free_generation_jobs')->where('job_id', $job['id'])->find();
             if ($free) {
@@ -142,86 +152,29 @@ final class GenerationSafetyGate
             return compact('texts', 'images');
         }
 
-        if ($platform === 'canvas') {
-            $captureAsset = $this->pendingCanvasCaptureAsset($job);
-            if ($captureAsset) {
-                if ($includeImages) {
-                    $images[] = [
-                        'source' => 'canvas_' . (string) $captureAsset['asset_type'],
-                        'content' => $this->storage->readImageWithBackup(
-                            (string) $captureAsset['file_url'],
-                            (string) ($captureAsset['backup_file_url'] ?? '')
-                        ),
-                    ];
+        $context = json_decode((string) ($job['task_context_json'] ?? ''), true);
+        $snapshot = is_array($context) && is_array($context['brief_snapshot'] ?? null)
+            ? $context['brief_snapshot']
+            : [];
+        $texts[] = ['source' => 'product_suite_text', 'content' => json_encode([
+            'name' => (string) ($snapshot['name'] ?? ''),
+            'category' => (string) ($snapshot['category'] ?? ''),
+            'confirmed_facts' => (string) ($snapshot['confirmed_facts'] ?? ''),
+            'selling_points' => (array) ($snapshot['selling_points'] ?? []),
+            'task_brief' => (string) ($job['task_brief'] ?? ''),
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: ''];
+        if ($includeImages) {
+            foreach (array_slice((array) ($snapshot['references'] ?? []), 0, 6) as $index => $reference) {
+                if (!is_array($reference) || trim((string) ($reference['url'] ?? '')) === '') {
+                    continue;
                 }
-                return compact('texts', 'images');
-            }
-            $edit = Db::name('canvas_edits')->where('job_id', $job['id'])->find();
-            if (!$edit || (string) ($edit['operation'] ?? '') === 'resize_only') {
-                return compact('texts', 'images');
-            }
-            $texts[] = ['source' => 'canvas_edit_text', 'content' => trim((string) $edit['preset'] . "\n" . (string) $edit['instruction'])];
-            if ($includeImages) {
-                $asset = Db::name('assets')->where('id', $edit['source_asset_id'])->where('merchant_id', $job['merchant_id'])->find();
-                if (!$asset) {
-                    throw new \RuntimeException('画布源素材不存在。');
-                }
-                $images[] = ['source' => 'canvas_edit_image', 'content' => $this->storage->readImageWithBackup((string) $asset['file_url'], (string) ($asset['backup_file_url'] ?? ''))];
-            }
-            return compact('texts', 'images');
-        }
-
-        if ((string) ($job['output_kind'] ?? 'image') === 'video') {
-            $video = Db::name('video_generation_requests')->where('job_id', $job['id'])->find();
-            if (!$video) {
-                throw new \RuntimeException('商品视频请求参数不存在。');
-            }
-            $texts[] = [
-                'source' => 'video_generation_text',
-                'content' => trim((string) $video['prompt']),
-            ];
-            if ($includeImages && !empty($video['reference_image_url'])) {
                 $images[] = [
-                    'source' => 'video_generation_image',
+                    'source' => 'product_suite_reference_' . ($index + 1),
                     'content' => $this->storage->readImageWithBackup(
-                        (string) $video['reference_image_url'],
-                        (string) ($video['reference_image_backup_url'] ?? '')
+                        (string) $reference['url'],
+                        (string) ($reference['backup_url'] ?? '')
                     ),
                 ];
-            }
-            return compact('texts', 'images');
-        }
-
-        $sku = !empty($job['sku_id'])
-            ? Db::name('skus')->where('id', $job['sku_id'])->where('merchant_id', $job['merchant_id'])->find()
-            : null;
-        $project = !empty($job['detail_page_project_id'])
-            ? Db::name('detail_page_projects')->where('id', $job['detail_page_project_id'])->where('merchant_id', $job['merchant_id'])->find()
-            : null;
-        $source = $project ? 'detail_page_generation_text' : 'generation_text';
-        $textPayload = [
-            'product' => $sku ?: ($project ?: []),
-            'task_brief' => (string) ($job['task_brief'] ?? ''),
-            'custom_material_requests' => decode_json_list($job['custom_material_requests'] ?? '[]'),
-            'detail_page_plan' => $project ?: null,
-        ];
-        $texts[] = ['source' => $source, 'content' => json_encode($textPayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: ''];
-
-        if ($includeImages) {
-            if ($project && !empty($project['source_image_url'])) {
-                $images[] = ['source' => 'detail_page_generation_image', 'content' => $this->storage->readImageWithBackup((string) $project['source_image_url'], (string) ($project['source_image_backup_url'] ?? ''))];
-            } elseif ($sku && !empty($sku['source_image_path'])) {
-                $images[] = ['source' => 'generation_image', 'content' => $this->storage->readImageWithBackup((string) $sku['source_image_path'], (string) ($sku['source_image_backup_path'] ?? ''))];
-                foreach ($this->decodeList($sku['reference_images_json'] ?? null) as $index => $reference) {
-                    $url = trim((string) ($reference['url'] ?? $reference['path'] ?? ''));
-                    if ($url === '') {
-                        continue;
-                    }
-                    $images[] = [
-                        'source' => 'generation_image_' . ($index + 2),
-                        'content' => $this->storage->readImageWithBackup($url, (string) ($reference['backup_url'] ?? '')),
-                    ];
-                }
             }
         }
 
@@ -279,33 +232,6 @@ final class GenerationSafetyGate
             $taskContext['safety_input_coverage'] = $coverage;
         }
         $taskContextJson = json_encode($taskContext, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
-        $captureAsset = $this->pendingCanvasCaptureAsset($job);
-        if ($captureAsset) {
-            Db::transaction(function () use ($job, $captureAsset, $taskContextJson): void {
-                $now = Web::now();
-                Db::name('assets')->where('id', $captureAsset['id'])->where('status', 'pending')->update([
-                    'status' => 'active',
-                    'updated_at' => $now,
-                ]);
-                Db::name('generation_jobs')->where('id', $job['id'])->where('safety_status', 'checking')->update([
-                    'status' => 'completed',
-                    'safety_status' => 'passed',
-                    'safety_next_retry_at' => null,
-                    'safety_checked_at' => $now,
-                    'progress_current' => 1,
-                    'progress_total' => 1,
-                    'progress_stage' => 'completed',
-                    'progress_message' => '画布素材已通过安全检查并保存到素材库',
-                    'error_message' => null,
-                    'task_context_json' => $taskContextJson,
-                    'updated_at' => $now,
-                ]);
-            });
-            Audit::log('system', 0, 'canvas_asset.safety_passed', 'asset', (int) $captureAsset['id'], '127.0.0.1', [
-                'job_id' => (int) $job['id'],
-            ]);
-            return;
-        }
         Db::name('generation_jobs')->where('id', $job['id'])->where('safety_status', 'checking')->update([
             'safety_status' => 'passed',
             'safety_next_retry_at' => null,
@@ -337,18 +263,8 @@ final class GenerationSafetyGate
 
     private function markFailed(array $job, string $message, string $safetyStatus): void
     {
-        $captureAsset = $this->pendingCanvasCaptureAsset($job);
-        Db::transaction(function () use ($job, $message, $safetyStatus, $captureAsset): void {
+        Db::transaction(function () use ($job, $message, $safetyStatus): void {
             $now = Web::now();
-            if ($captureAsset) {
-                Db::name('assets')->where('id', $captureAsset['id'])->update([
-                    'file_url' => '',
-                    'backup_file_url' => null,
-                    'status' => 'purged',
-                    'purged_at' => $now,
-                    'updated_at' => $now,
-                ]);
-            }
             Db::name('generation_job_items')->where('job_id', $job['id'])->whereIn('status', ['queued', 'pending_gateway'])->update([
                 'status' => 'failed', 'error_message' => mb_strimwidth($message, 0, 500, '...'),
                 'completed_at' => $now, 'updated_at' => $now,
@@ -363,39 +279,11 @@ final class GenerationSafetyGate
                 'error_message' => mb_strimwidth($message, 0, 500, '...'),
                 'updated_at' => $now,
             ]);
-            if (!empty($job['detail_page_project_id'])) {
-                Db::name('detail_page_projects')->where('id', $job['detail_page_project_id'])->update(['status' => 'failed', 'updated_at' => $now]);
-            }
         });
-        if ($captureAsset) {
-            foreach (array_unique(array_filter([
-                (string) ($captureAsset['file_url'] ?? ''),
-                (string) ($captureAsset['backup_file_url'] ?? ''),
-            ])) as $url) {
-                try {
-                    $this->storage->deleteStoredUrl($url);
-                } catch (Throwable) {
-                }
-            }
+        if (VideoJobRequest::isVideo($job)) {
+            VideoJobRequest::discardReferences($job, $this->storage);
         }
         Audit::log('system', 0, 'generation_safety.blocked', 'generation_job', (int) $job['id'], '127.0.0.1', ['message' => $message]);
-    }
-
-    private function pendingCanvasCaptureAsset(array $job): ?array
-    {
-        if ((string) ($job['platform'] ?? '') !== 'canvas') {
-            return null;
-        }
-        $assetTypes = decode_json_list($job['asset_types'] ?? '[]');
-        if (count($assetTypes) !== 1 || !in_array((string) $assetTypes[0], ['canvas_upload', 'canvas_design'], true)) {
-            return null;
-        }
-        $asset = Db::name('assets')->where('job_id', $job['id'])
-            ->where('merchant_id', $job['merchant_id'])
-            ->where('status', 'pending')
-            ->whereIn('asset_type', ['canvas_upload', 'canvas_design'])
-            ->find();
-        return $asset ?: null;
     }
 
     private function recoverStaleChecks(): void

@@ -9,14 +9,9 @@ final class ProductFeedbackService
     public function modules(): array
     {
         return [
-            'sku' => 'SKU 商品管理',
-            'product_report' => '商品识别与产品报告',
-            'material_generation' => 'SKU 素材生成',
-            'detail_page' => '详情页套图',
+            'material_generation' => '商品套图',
             'free_create' => '自由创作',
-            'asset_library' => '素材库',
-            'canvas' => '画布编辑',
-            'tasks' => '任务记录',
+            'tasks' => '生成记录与下载',
             'account' => '账户、套餐与额度',
             'mobile' => '手机端体验',
             'other' => '其他',
@@ -31,7 +26,7 @@ final class ProductFeedbackService
             'slow' => '处理速度太慢',
             'failed' => '报错或生成失败',
             'missing_feature' => '缺少需要的功能',
-            'cost' => '积分或套餐不合适',
+            'cost' => '点数或套餐不合适',
             'other' => '其他问题',
         ];
     }
@@ -43,10 +38,8 @@ final class ProductFeedbackService
             'prompt_quality' => '优化提示词与模板',
             'workflow' => '简化操作流程',
             'speed_stability' => '提升速度与稳定性',
-            'asset_management' => '完善素材管理',
-            'canvas_edit' => '增强画布与改图',
             'cross_border' => '增加跨境平台能力',
-            'pricing_plan' => '优化积分与套餐',
+            'pricing_plan' => '优化点数与套餐',
             'other' => '其他改进',
         ];
     }

@@ -116,11 +116,9 @@ final class ModelCapabilityRouter
         [$model, $fallback, $protocol] = match ($capability) {
             AiCapability::SAFETY_TEXT => [$this->settings->get('content_safety_model'), $this->settings->get('content_safety_fallback_model'), 'moderations'],
             AiCapability::SAFETY_VISION => [$this->settings->get('content_safety_fallback_model'), $this->settings->get('default_vision_model'), 'chat'],
-            AiCapability::PRODUCT_VISION => [$this->settings->get('default_vision_model'), '', 'chat'],
-            AiCapability::CONTENT_PLANNER => [$this->settings->get('deepseek_text_model'), '', 'chat'],
             AiCapability::IMAGE_GENERATION => [$this->settings->get('default_image_model'), '', 'image_generation'],
             AiCapability::IMAGE_EDIT => [$this->settings->get('default_image_model'), '', 'image_edit'],
-            default => ['', '', 'video_async'],
+            default => ['', '', 'chat'],
         };
         if (trim($model) === '') {
             throw new RuntimeException('旧配置中尚未设置“' . AiCapability::label($capability) . '”模型。');
@@ -329,7 +327,6 @@ final class ModelCapabilityRouter
         return match ($capability) {
             AiCapability::IMAGE_GENERATION => 'image_generation',
             AiCapability::IMAGE_EDIT => 'image_edit',
-            AiCapability::VIDEO_IMAGE_TO_VIDEO, AiCapability::VIDEO_TEXT_TO_VIDEO => 'video_async',
             AiCapability::SAFETY_TEXT => $modelDefault === 'moderations' ? 'moderations' : 'chat',
             default => 'chat',
         };

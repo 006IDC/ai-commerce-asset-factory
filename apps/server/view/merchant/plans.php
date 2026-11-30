@@ -5,14 +5,13 @@
     <div class="panel-header"><div><h3>当前套餐：<?= escape_html($subscription['plan_name']) ?></h3><p>有效期至 <?= escape_html($subscription['expires_at']) ?></p></div><span class="badge active">生效中</span></div>
     <div class="panel-body"><div class="detail-list">
         <div class="detail-row"><span>套餐定位</span><strong><?= escape_html($subscription['audience_label'] ?: '专业电商创作') ?></strong></div>
-        <div class="detail-row"><span>整套上架素材</span><strong>已开通</strong></div>
+        <div class="detail-row"><span>商品套图与自由创作</span><strong>已开通</strong></div>
         <div class="detail-row"><span>图片生成</span><strong><?= (int) $subscription['generation_unlimited'] === 1 ? '套餐期内免点数' : '按次扣点' ?></strong></div>
-        <div class="detail-row"><span>商品识别</span><strong><?= (int) $subscription['recognition_unlimited'] === 1 ? '套餐期内免点数' : '按次扣点' ?></strong></div>
         <div class="detail-row"><span>今日生成</span><strong><?= number_format($generationUsageToday) ?><?= (int) $subscription['daily_generation_limit'] > 0 ? ' / ' . number_format((int) $subscription['daily_generation_limit']) . ' 张' : ' 张，不限量' ?></strong></div>
     </div></div>
 </section>
 <?php else: ?>
-<div class="gateway-state"><strong>当前为基础账户</strong><p>可使用点数按次创建商品资料、整套上架素材、详情页和画布 AI 编辑；开通会员后可获得套餐内免点与经营权益。</p></div>
+<div class="gateway-state"><strong>当前为基础账户</strong><p>可使用点数按次创作商品套图和自由创作图片；开通会员后可获得套餐内免点与更高生成上限。</p></div>
 <?php endif; ?>
 <section class="plan-grid panel-gap">
     <?php foreach ($availablePlans as $plan): ?><article class="plan-card">
@@ -20,9 +19,8 @@
         <p><?= escape_html($plan['description'] ?: '购买后立即生效，有效期内按套餐权益计费。') ?></p>
         <?php if ((string) $plan['purchaseMode'] === 'upgrade' && (int) $plan['upgradeCredit'] > 0): ?><div class="plan-upgrade-credit">原套餐剩余价值抵扣 <?= number_format((int) $plan['upgradeCredit']) ?> 点，原价 <?= number_format((int) $plan['price_credits']) ?> 点</div><?php endif; ?>
         <div class="plan-features">
-            <div><i data-lucide="package-check"></i><span>整套上架素材：主图与详情页一次创建</span></div>
+            <div><i data-lucide="package-check"></i><span>商品套图：六类电商图片按需组合</span></div>
             <div><i data-lucide="<?= (int) $plan['generation_unlimited'] === 1 ? 'circle-check' : 'circle-minus' ?>"></i><span>图片生成：<?= (int) $plan['generation_unlimited'] === 1 ? '免点数' : '按次扣点' ?></span></div>
-            <div><i data-lucide="<?= (int) $plan['recognition_unlimited'] === 1 ? 'circle-check' : 'circle-minus' ?>"></i><span>商品识别：<?= (int) $plan['recognition_unlimited'] === 1 ? '免点数' : '按次扣点' ?></span></div>
             <div><i data-lucide="gauge"></i><span>每日生成：<?= (int) $plan['daily_generation_limit'] > 0 ? number_format((int) $plan['daily_generation_limit']) . ' 张' : '不限制' ?></span></div>
             <div><i data-lucide="layers-3"></i><span>单次生成：<?= (int) ($plan['batch_image_limit'] ?? 0) > 0 ? (int) $plan['batch_image_limit'] . ' 张' : '跟随系统上限' ?></span></div>
             <div><i data-lucide="list-tree"></i><span>同时任务：<?= (int) ($plan['concurrent_job_limit'] ?? 0) > 0 ? (int) $plan['concurrent_job_limit'] . ' 个' : '不额外限制' ?></span></div>
@@ -41,6 +39,6 @@
             ?></button>
         </form>
     </article><?php endforeach; ?>
-    <?php if (!$availablePlans): ?><div class="empty-state"><strong>暂无在售套餐</strong><span>管理员上架套餐后会显示在这里。</span></div><?php endif; ?>
+    <?php if (!$availablePlans): ?><div class="empty-state"><strong>暂无在售套餐</strong><span>套餐上架后会显示在这里。</span></div><?php endif; ?>
 </section>
 <?php require __DIR__ . '/../partials/merchant_footer.php'; ?>

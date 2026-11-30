@@ -22,7 +22,7 @@ final class Auth extends BaseController
     public function home(PublicReleaseService $releases): Response
     {
         if (Session::has('merchant_user_id')) {
-            return Web::redirect('/workspace/generate');
+            return Web::redirect('/workspace');
         }
         return $this->render('/home', [
             'pageTitle' => 'AI 电商素材工厂',
@@ -63,7 +63,7 @@ final class Auth extends BaseController
                 $ipAddress
             );
         } catch (\Throwable $exception) {
-            return Web::redirect($this->authPath('/login', $returnTo), $exception->getMessage(), 'error');
+            return Web::redirect($this->authPath('/login', $returnTo), merchant_operation_error($exception->getMessage(), '登录验证暂不可用，请稍后重试。'), 'error');
         }
         $password = (string) $this->request->post('password', '');
         $user = Db::name('merchant_users')->where('email', $email)->find();
@@ -113,7 +113,7 @@ final class Auth extends BaseController
         try {
             return Response::create(['ok' => true, 'config' => $geetest->register($this->request->ip())], 'json');
         } catch (\Throwable $exception) {
-            return Response::create(['ok' => false, 'message' => $exception->getMessage()], 'json')->code(503);
+            return Response::create(['ok' => false, 'message' => merchant_operation_error($exception->getMessage(), '验证码暂不可用，请稍后重试。')], 'json')->code(503);
         }
     }
 
@@ -131,7 +131,7 @@ final class Auth extends BaseController
                 $this->request->ip()
             );
         } catch (\Throwable $exception) {
-            return Web::redirect('/forgot-password', $exception->getMessage(), 'error');
+            return Web::redirect('/forgot-password', merchant_operation_error($exception->getMessage(), '验证码或密码处理未完成，请稍后重试。'), 'error');
         }
 
         $user = Db::name('merchant_users')->where('email', $email)->find();
@@ -140,7 +140,7 @@ final class Auth extends BaseController
             try {
                 $verification->send($email, 'reset_password', (int) $user['id'], $this->request->ip());
             } catch (\Throwable $exception) {
-                return Web::redirect('/forgot-password', $exception->getMessage(), 'error');
+                return Web::redirect('/forgot-password', merchant_operation_error($exception->getMessage(), '验证码或密码处理未完成，请稍后重试。'), 'error');
             }
         }
 
@@ -176,7 +176,7 @@ final class Auth extends BaseController
                 ]);
             });
         } catch (\Throwable $exception) {
-            return Web::redirect('/forgot-password', $exception->getMessage(), 'error');
+            return Web::redirect('/forgot-password', merchant_operation_error($exception->getMessage(), '验证码或密码处理未完成，请稍后重试。'), 'error');
         }
 
         Session::delete('password_reset_email');
@@ -223,7 +223,7 @@ final class Auth extends BaseController
                 $verification->send($email, 'register', null, $this->request->ip());
             }
         } catch (\Throwable $exception) {
-            return Web::redirect($this->authPath('/register', $returnTo), $exception->getMessage(), 'error');
+            return Web::redirect($this->authPath('/register', $returnTo), merchant_operation_error($exception->getMessage(), '验证码发送失败，请稍后重试。'), 'error');
         }
         Session::set('registration_email', $email);
 
@@ -235,7 +235,7 @@ final class Auth extends BaseController
         try {
             return Response::create(['ok' => true, 'config' => $geetest->register($this->request->ip())], 'json');
         } catch (\Throwable $exception) {
-            return Response::create(['ok' => false, 'message' => $exception->getMessage()], 'json')->code(503);
+            return Response::create(['ok' => false, 'message' => merchant_operation_error($exception->getMessage(), '验证码暂不可用，请稍后重试。')], 'json')->code(503);
         }
     }
 
@@ -346,7 +346,7 @@ final class Auth extends BaseController
                 return [$merchantId, $userId, (string) ($giftPlan['name'] ?? '')];
             });
         } catch (\Throwable $exception) {
-            return Web::redirect('/register', $exception->getMessage(), 'error');
+            return Web::redirect('/register', merchant_operation_error($exception->getMessage(), '注册未完成，请稍后重试。'), 'error');
         }
 
         Session::regenerate(true);
