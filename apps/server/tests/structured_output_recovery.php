@@ -37,9 +37,13 @@ foreach ($cases as $label => [$input, $expectedName, $expectedStep]) {
 $invalid = $parser->parse('这里没有结构化对象');
 $assert(empty($invalid['ok']) && ($invalid['diagnostic']['parse_attempts'] ?? -1) === 1, 'Invalid output must fail locally without invented data.');
 
-$source = (string) file_get_contents(dirname(__DIR__) . '/app/service/NewApiClient.php');
+$source = '';
+foreach (glob(dirname(__DIR__) . '/app/service/NewApi*.php') ?: [] as $sourceFile) {
+    $source .= "\n" . (string) file_get_contents($sourceFile);
+}
 $queue = (string) file_get_contents(dirname(__DIR__) . '/app/service/VisionTaskQueue.php');
-$console = (string) file_get_contents(dirname(__DIR__) . '/public/static/console.js');
+$console = (string) file_get_contents(dirname(__DIR__) . '/public/static/console.js')
+    . (string) file_get_contents(dirname(__DIR__) . '/public/static/product-catalog-runtime.js');
 $assert(str_contains($source, "'response_format' => ['type' => 'json_object']"), 'Structured business calls must prefer JSON response format.');
 $assert(str_contains($source, 'repairStructuredOutput') && str_contains($source, '不得补充、推断或编造任何字段'), 'Exactly bounded text-only JSON repair must be present.');
 $assert(str_contains($source, 'product_vision_missing_core_facts') && str_contains($source, 'content_planner_missing_plan'), 'Business validation must use stable internal error codes.');

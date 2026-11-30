@@ -73,7 +73,7 @@ final class AdminSetup extends BaseController
             } elseif ($step === 'verify_models') {
                 $details = [
                     'paid_test_started' => false,
-                    'note' => '向导只检查已有结果；图片和视频真实测试需要另行确认费用。',
+                    'note' => '向导只检查已有结果；图片真实测试需要另行确认费用。',
                 ];
             } elseif ($step === 'first_creation') {
                 $details = [
@@ -94,19 +94,6 @@ final class AdminSetup extends BaseController
         } catch (Throwable $exception) {
             return Web::redirect('/admin/setup', $exception->getMessage(), 'error');
         }
-    }
-
-    public function skipVideo(AdminOnboardingService $onboarding): Response
-    {
-        if (!$onboarding->enabled()) {
-            return Web::redirect('/admin');
-        }
-        $admin = $this->admin();
-        $progress = $onboarding->skipVideo((int) $admin['id']);
-        Audit::log('admin', (int) $admin['id'], 'admin_onboarding.video_skipped', 'admin_onboarding_progress', (int) $progress['id'], $this->request->ip(), [
-            'video_models_opened' => false,
-        ]);
-        return Web::redirect('/admin/setup', '视频能力已暂时跳过；未经真实测试的视频模型不会向用户开放。');
     }
 
     private function admin(): array

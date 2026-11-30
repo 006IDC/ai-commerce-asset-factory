@@ -10,14 +10,9 @@ use think\facade\Db;
 
 final class ModelCatalogService
 {
-    private const PROTOCOLS = ['chat', 'moderations', 'image_generation', 'image_edit', 'video_async'];
+    private const PROTOCOLS = ['chat', 'moderations', 'image_generation', 'image_edit'];
     private const RELEASE_STAGES = ['candidate', 'active', 'archived'];
-    private const CREATIVE_POOL_CAPABILITIES = [
-        AiCapability::IMAGE_GENERATION,
-        AiCapability::IMAGE_EDIT,
-        AiCapability::VIDEO_IMAGE_TO_VIDEO,
-        AiCapability::VIDEO_TEXT_TO_VIDEO,
-    ];
+    private const CREATIVE_POOL_CAPABILITIES = [];
 
     public function __construct(private readonly SystemSettings $settings)
     {
@@ -55,7 +50,6 @@ final class ModelCatalogService
         [$protocol, $capabilities] = match (strtolower(trim($endpointProfile))) {
             'images' => ['image_generation', [AiCapability::IMAGE_GENERATION]],
             'image_edits' => ['image_edit', [AiCapability::IMAGE_EDIT]],
-            'video_async' => ['video_async', [AiCapability::VIDEO_IMAGE_TO_VIDEO, AiCapability::VIDEO_TEXT_TO_VIDEO]],
             default => ['chat', []],
         };
         return $this->ensureModel(
@@ -465,7 +459,6 @@ final class ModelCatalogService
     {
         return match ($capability) {
             AiCapability::IMAGE_GENERATION, AiCapability::IMAGE_EDIT => 'image',
-            AiCapability::VIDEO_IMAGE_TO_VIDEO, AiCapability::VIDEO_TEXT_TO_VIDEO => 'second',
             default => 'request',
         };
     }
@@ -515,20 +508,10 @@ final class ModelCatalogService
                 $routeConfig['fallback'] = 'none';
                 $this->writeRoute($capability, $primaryId ?: null, null, $adminId, $routeConfig);
             }
-            $creativePoolModelIds = array_values(array_unique($creativePoolModelIds));
-            foreach (Db::name('ai_models')->field('id,capabilities_json,user_selectable')->select()->toArray() as $model) {
-                $capabilities = $this->decodeList($model['capabilities_json'] ?? '[]');
-                if (array_intersect($capabilities, self::CREATIVE_POOL_CAPABILITIES) === []) {
-                    continue;
-                }
-                $selectable = in_array((int) $model['id'], $creativePoolModelIds, true) ? 1 : 0;
-                if ((int) $model['user_selectable'] !== $selectable) {
-                    Db::name('ai_models')->where('id', $model['id'])->update([
-                        'user_selectable' => $selectable,
-                        'updated_at' => Web::now(),
-                    ]);
-                }
-            }
+            Db::name('ai_models')->where('user_selectable', 1)->update([
+                'user_selectable' => 0,
+                'updated_at' => Web::now(),
+            ]);
         });
     }
 
@@ -584,7 +567,7 @@ final class ModelCatalogService
 
     public function assertCoreRoutesReady(array $routes): void
     {
-        foreach ([AiCapability::SAFETY_TEXT, AiCapability::SAFETY_VISION, AiCapability::PRODUCT_VISION, AiCapability::CONTENT_PLANNER] as $capability) {
+        foreach ([AiCapability::SAFETY_TEXT, AiCapability::SAFETY_VISION] as $capability) {
             $route = is_array($routes[$capability] ?? null) ? $routes[$capability] : [];
             $this->assertModelSupports(max(0, (int) ($route['primary'] ?? 0)), $capability, '主模型', true);
             if ((int) ($route['primary'] ?? 0) <= 0) {
@@ -798,17 +781,14 @@ final class ModelCatalogService
         $input = ['text'];
         $output = [];
         foreach ($capabilities as $capability) {
-            if (in_array($capability, [AiCapability::SAFETY_VISION, AiCapability::PRODUCT_VISION, AiCapability::IMAGE_EDIT, AiCapability::VIDEO_IMAGE_TO_VIDEO], true)) {
+            if (in_array($capability, [AiCapability::SAFETY_VISION, AiCapability::IMAGE_EDIT], true)) {
                 $input[] = 'image';
             }
-            if (in_array($capability, [AiCapability::SAFETY_TEXT, AiCapability::SAFETY_VISION, AiCapability::PRODUCT_VISION, AiCapability::CONTENT_PLANNER], true)) {
+            if (in_array($capability, [AiCapability::SAFETY_TEXT, AiCapability::SAFETY_VISION], true)) {
                 $output[] = 'text';
             }
             if (in_array($capability, [AiCapability::IMAGE_GENERATION, AiCapability::IMAGE_EDIT], true)) {
                 $output[] = 'image';
-            }
-            if (in_array($capability, [AiCapability::VIDEO_IMAGE_TO_VIDEO, AiCapability::VIDEO_TEXT_TO_VIDEO], true)) {
-                $output[] = 'video';
             }
         }
         return [array_values(array_unique($input)), array_values(array_unique($output))];

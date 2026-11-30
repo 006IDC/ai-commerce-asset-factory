@@ -202,16 +202,13 @@ final class Sub2ApiModelSyncService
     private function suggestedCapabilities(string $alias): array
     {
         $name = strtolower($alias);
-        if (str_contains($name, 'seedance') || str_contains($name, 'video')) {
-            return [AiCapability::VIDEO_IMAGE_TO_VIDEO, AiCapability::VIDEO_TEXT_TO_VIDEO];
-        }
         if (str_contains($name, 'image') || str_contains($name, 'seedream')) {
             return [AiCapability::IMAGE_GENERATION, AiCapability::IMAGE_EDIT];
         }
         if (str_contains($name, 'vision') || preg_match('/(?:^|[-_.])\\d+(?:\\.\\d+)?v(?:[-_.]|$)/', $name) === 1) {
-            return [AiCapability::PRODUCT_VISION, AiCapability::SAFETY_VISION];
+            return [AiCapability::SAFETY_VISION];
         }
-        return [AiCapability::CONTENT_PLANNER, AiCapability::SAFETY_TEXT];
+        return [AiCapability::SAFETY_TEXT];
     }
 
     private function humanName(string $alias): string

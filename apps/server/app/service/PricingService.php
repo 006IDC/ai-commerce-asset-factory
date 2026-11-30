@@ -18,10 +18,6 @@ final class PricingService
     {
         return [
             'imageGenerationCredits' => $this->imageGenerationCredits(),
-            'videoGenerationCreditsPerSecond' => $this->videoGenerationCreditsPerSecond(),
-            'canvasEditCredits' => $this->canvasEditCredits(),
-            'productRecognitionCredits' => $this->productRecognitionCredits(),
-            'promptOptimizationCredits' => $this->promptOptimizationCredits(),
         ];
     }
 
@@ -30,31 +26,11 @@ final class PricingService
         return $this->credits('image_generation_credits', 8);
     }
 
-    public function productRecognitionCredits(): int
-    {
-        return 0;
-    }
-
-    public function videoGenerationCreditsPerSecond(): int
-    {
-        return $this->credits('video_generation_credits_per_second', 6);
-    }
-
     public function creditsForUnits(array $price, float $units): int
     {
         $credits = max(0, (int) ($price['credits'] ?? 0));
         $unitValue = max(0.000001, (float) ($price['unit_value'] ?? 1));
         return max(0, (int) ceil(max(0, $units) / $unitValue) * $credits);
-    }
-
-    public function canvasEditCredits(): int
-    {
-        return $this->credits('canvas_edit_credits', $this->imageGenerationCredits());
-    }
-
-    public function promptOptimizationCredits(): int
-    {
-        return 0;
     }
 
     /**
@@ -130,9 +106,9 @@ final class PricingService
             }
         }
 
-        $fallbackUnit = in_array($capability, [AiCapability::VIDEO_IMAGE_TO_VIDEO, AiCapability::VIDEO_TEXT_TO_VIDEO], true)
-            ? 'second'
-            : (in_array($capability, [AiCapability::IMAGE_GENERATION, AiCapability::IMAGE_EDIT], true) ? 'image' : 'request');
+        $fallbackUnit = in_array($capability, [AiCapability::IMAGE_GENERATION, AiCapability::IMAGE_EDIT], true)
+            ? 'image'
+            : 'request';
         return [
             'capability' => $capability,
             'model_id' => $modelName,

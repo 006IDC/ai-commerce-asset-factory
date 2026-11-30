@@ -40,7 +40,7 @@ if (class_exists(Transliterator::class)) {
 $prompts = new PromptTemplateService();
 $freeTraditional = $prompts->buildFreeGenerationPrompt('製作商品宣傳圖', 1024, 1024, 1, 1, false, 0, 'zh-TW');
 assertLanguageConsistency(
-    str_contains($freeTraditional, '繁体中文')
+    str_contains($freeTraditional, '繁體中文')
         && str_contains($freeTraditional, '禁止混入任何简体字'),
     'Traditional Chinese free-creation request does not carry an explicit script rule.'
 );

@@ -10,9 +10,7 @@ final class AiExecutionService
 {
     private const GATEWAY_CAPABILITIES = [
         AiCapability::SAFETY_TEXT,
-        AiCapability::CONTENT_PLANNER,
         AiCapability::SAFETY_VISION,
-        AiCapability::PRODUCT_VISION,
     ];
 
     public function __construct(private readonly Sub2ApiClient $sub2Api)

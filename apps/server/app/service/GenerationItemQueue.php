@@ -50,9 +50,9 @@ final class GenerationItemQueue
 
     public function prepareNextJob(): ?array
     {
-        $jobId = (int) (Db::name('generation_jobs')->alias('j')
-            ->join('generation_job_items i', 'i.job_id = j.id')
-            ->where('j.output_kind', 'image')
+        $query = Db::name('generation_jobs')->alias('j')->join('generation_job_items i', 'i.job_id = j.id');
+        VideoJobRequest::activeJobs($query, 'j.');
+        $jobId = (int) ($query
             ->where('j.status', 'queued')->where('j.safety_status', 'passed')->where('i.status', 'queued')
             ->order('j.id', 'asc')->value('j.id') ?? 0);
         if ($jobId <= 0) {
@@ -76,10 +76,11 @@ final class GenerationItemQueue
                 return $job;
             }
             $requiredCredits = array_sum(array_map(static fn (array $item): int => max(0, (int) $item['estimated_credits']), $items));
+            $video = VideoJobRequest::isVideo($job);
             if (!$merchant || $merchant['status'] !== 'active' || (int) $merchant['credit_balance'] < $requiredCredits) {
                 $message = !$merchant || $merchant['status'] !== 'active'
-                    ? '商户账户当前不可用，未调用模型接口'
-                    : "额度不足，任务剩余图片需要 {$requiredCredits} 点，未调用模型接口";
+                    ? '商户账户当前不可用，任务没有开始。'
+                    : "可用点数不足，这次任务需要 {$requiredCredits} 点。";
                 $now = Web::now();
                 Db::name('generation_job_items')->whereIn('id', array_column($items, 'id'))->update([
                     'status' => 'failed', 'error_message' => $message, 'completed_at' => $now, 'updated_at' => $now,
@@ -109,7 +110,7 @@ final class GenerationItemQueue
                     'reference_id' => (string) $jobId,
                     'idempotency_key' => 'generation-reserve:job:' . $jobId . ':round:' . $reservationRound . ':items:'
                         . substr(hash('sha256', implode(',', array_map('intval', array_column($items, 'id')))), 0, 24),
-                    'note' => $job['job_no'] . ' 图片子任务额度预扣', 'created_at' => $now,
+                    'note' => $job['job_no'] . ($video ? ' 视频点数暂扣' : ' 图片点数暂扣'), 'created_at' => $now,
                 ]);
             }
             Db::name('generation_job_items')->whereIn('id', array_column($items, 'id'))->update([
@@ -117,7 +118,7 @@ final class GenerationItemQueue
             ]);
             Db::name('generation_jobs')->where('id', $jobId)->update([
                 'status' => 'running', 'error_message' => null, 'progress_stage' => 'generating',
-                'progress_message' => '图片子任务已拆分，正在并行生成', 'updated_at' => $now,
+                'progress_message' => $video ? '正在准备视频。' : '正在生成图片。', 'updated_at' => $now,
             ]);
 
             return $job;
@@ -127,11 +128,11 @@ final class GenerationItemQueue
     public function claimNext(int $workerSlot, int $merchantLimit, int $jobLimit): ?array
     {
         $now = Web::now();
-        $candidateIds = Db::name('generation_job_items')->alias('i')
-            ->join('generation_jobs j', 'j.id = i.job_id')
-            ->where('j.output_kind', 'image')
-            ->whereIn('i.status', ['queued', 'workflow_processing', 'manual_review'])
-            ->whereIn('j.status', ['running', 'manual_review'])
+        $query = Db::name('generation_job_items')->alias('i')->join('generation_jobs j', 'j.id = i.job_id');
+        VideoJobRequest::activeJobs($query, 'j.');
+        $candidateIds = $query
+            ->where('i.status', 'queued')
+            ->where('j.status', 'running')
             ->where(static function ($query) use ($now): void {
                 $query->whereNull('i.next_retry_at')->whereOr('i.next_retry_at', '<=', $now);
             })
@@ -139,7 +140,7 @@ final class GenerationItemQueue
         foreach ($candidateIds as $candidateId) {
             $claim = $this->transactionWithRetry(function () use ($candidateId, $workerSlot, $merchantLimit, $jobLimit): ?array {
                 $item = Db::name('generation_job_items')->where('id', (int) $candidateId)->find();
-                if (!$item || !in_array((string) $item['status'], ['queued', 'workflow_processing', 'manual_review'], true)) {
+                if (!$item || (string) $item['status'] !== 'queued') {
                     return null;
                 }
                 $previousStatus = (string) $item['status'];
@@ -147,33 +148,20 @@ final class GenerationItemQueue
                 $job = Db::name('generation_jobs')->where('id', $item['job_id'])->lock(true)->find();
                 $item = Db::name('generation_job_items')->where('id', $item['id'])->lock(true)->find();
                 if (!$merchant || !$job || !$item || $merchant['status'] !== 'active'
-                    || !in_array((string) $job['status'], ['running', 'manual_review'], true)
-                    || !in_array((string) $item['status'], ['queued', 'workflow_processing', 'manual_review'], true)
+                    || (string) $job['status'] !== 'running'
+                    || (string) $item['status'] !== 'queued'
                     || (!empty($item['next_retry_at']) && (string) $item['next_retry_at'] > Web::now())) {
                     return null;
                 }
-                // A ComfyUI request remains provider-active while it is in
-                // workflow_processing. Counting only the short local
-                // `processing` claim window let one worker submit an entire
-                // batch immediately and bypass both concurrency limits.
-                $providerActiveStatuses = ['processing', 'workflow_processing'];
                 $merchantActive = (int) Db::name('generation_job_items')
                     ->where('merchant_id', $merchant['id'])
-                    ->whereIn('status', $providerActiveStatuses)
+                    ->where('status', 'processing')
                     ->count();
                 $jobActive = (int) Db::name('generation_job_items')
                     ->where('job_id', $job['id'])
-                    ->whereIn('status', $providerActiveStatuses)
+                    ->where('status', 'processing')
                     ->count();
-                // Polling an already-submitted ComfyUI request does not add a
-                // provider task. Applying the submission limit here would
-                // deadlock exactly when the active count reaches the limit:
-                // every workflow_processing item would be refused before it
-                // could be polled to completion.
-                $pollingExistingRequest = in_array($previousStatus, ['workflow_processing', 'manual_review'], true)
-                    && str_starts_with((string) ($item['request_id'] ?? ''), 'comfyui:');
-                if (!$pollingExistingRequest
-                    && ($merchantActive >= $merchantLimit || $jobActive >= $jobLimit)) {
+                if ($merchantActive >= $merchantLimit || $jobActive >= $jobLimit) {
                     return null;
                 }
                 $now = Web::now();
@@ -184,7 +172,7 @@ final class GenerationItemQueue
                     'status' => 'processing',
                     'attempts' => $previousStatus === 'queued' ? (int) $item['attempts'] + 1 : (int) $item['attempts'],
                     'worker_slot' => $workerSlot,
-                    'started_at' => $previousStatus === 'queued' ? $now : ($item['started_at'] ?? $now),
+                    'started_at' => $item['started_at'] ?? $now,
                     'next_retry_at' => null,
                     'error_message' => null,
                     'stage_timestamps_json' => json_encode($stages, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
@@ -193,12 +181,13 @@ final class GenerationItemQueue
                 $completed = (int) Db::name('generation_job_items')->where('job_id', $job['id'])->where('status', 'completed')->count();
                 $processing = (int) Db::name('generation_job_items')->where('job_id', $job['id'])->where('status', 'processing')->count();
                 $waiting = (int) Db::name('generation_job_items')->where('job_id', $job['id'])
-                    ->whereIn('status', ['queued', 'workflow_processing', 'manual_review'])->count();
+                    ->where('status', 'queued')->count();
                 $total = (int) Db::name('generation_job_items')->where('job_id', $job['id'])->count();
                 Db::name('generation_jobs')->where('id', $job['id'])->update([
                     'status' => 'running', 'progress_current' => $completed, 'progress_total' => $total,
                     'progress_stage' => 'generating',
-                    'progress_message' => "已完成 {$completed}/{$total} 张，生成中 {$processing} 张，等待 {$waiting} 张",
+                    'progress_message' => VideoJobRequest::isVideo($job)
+                        ? '视频正在处理。' : "已完成 {$completed}/{$total} 张，生成中 {$processing} 张，等待 {$waiting} 张",
                     'updated_at' => $now,
                 ]);
                 $item['status'] = 'processing';
@@ -226,38 +215,55 @@ final class GenerationItemQueue
         return $this->finish($itemId, 'failed', null, null, mb_strimwidth($message, 0, 500, '...'));
     }
 
-    public function deferWorkflow(int $itemId, string $message, bool $manualReview = false): array
+    public function deferVideo(int $itemId, string $requestId, int $delay): void
     {
-        return $this->transactionWithRetry(function () use ($itemId, $message, $manualReview): array {
-            $item = Db::name('generation_job_items')->where('id', $itemId)->find();
-            if (!$item) {
-                return ['status' => 'ignored'];
+        Db::name('generation_job_items')->where('id', $itemId)->where('status', 'processing')->update([
+            'status' => 'queued', 'request_id' => $requestId, 'worker_slot' => null,
+            'next_retry_at' => date('Y-m-d H:i:s', time() + $delay), 'updated_at' => Web::now(),
+        ]);
+    }
+
+    public function reviewVideo(int $itemId, string $message): array
+    {
+        return $this->finish($itemId, 'manual_review', null, null, $message);
+    }
+
+    public function reconcileVideo(int $jobId, string $action): bool
+    {
+        return $this->transactionWithRetry(function () use ($jobId, $action): bool {
+            $job = Db::name('generation_jobs')->where('id', $jobId)->find();
+            if (!$job || !VideoJobRequest::isVideo($job)) {
+                return false;
             }
-            $job = Db::name('generation_jobs')->where('id', (int) $item['job_id'])->lock(true)->find();
-            $item = Db::name('generation_job_items')->where('id', $itemId)->lock(true)->find();
-            if (!$item || (string) $item['status'] !== 'processing'
-                || !str_starts_with((string) ($item['request_id'] ?? ''), 'comfyui:')) {
-                return ['status' => 'ignored'];
+            Db::name('merchants')->where('id', $job['merchant_id'])->lock(true)->find();
+            $job = Db::name('generation_jobs')->where('id', $jobId)->lock(true)->find();
+            $item = Db::name('generation_job_items')->where('job_id', $jobId)->lock(true)->find();
+            if (!$job || $job['status'] !== 'manual_review' || !$item || $item['status'] !== 'manual_review') {
+                return false;
             }
             $now = Web::now();
-            $status = $manualReview ? 'manual_review' : 'workflow_processing';
-            $stages = $this->object($item['stage_timestamps_json'] ?? null);
-            $stages['provider_submitted_at'] ??= (string) ($item['started_at'] ?? $now);
-            $stages['provider_poll_deferred_at'] = $now;
-            Db::name('generation_job_items')->where('id', $itemId)->update([
-                'status' => $status,
-                'worker_slot' => null,
-                'next_retry_at' => date('Y-m-d H:i:s', time() + ($manualReview ? 3600 : 10)),
-                'last_retry_reason' => mb_strimwidth($message, 0, 500, ''),
-                'stage_timestamps_json' => json_encode($stages, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-                'error_message' => null,
-                'completed_at' => null,
-                'updated_at' => $now,
-            ]);
-            if (!$job) {
-                return ['status' => $status];
+            if ($action === 'resume' && str_starts_with((string) $item['request_id'], 'video-task:')) {
+                $stages = $this->object($item['stage_timestamps_json'] ?? null);
+                $stages['video_poll_since'] = $now;
+                Db::name('generation_job_items')->where('id', $item['id'])->update([
+                    'status' => 'queued', 'stage_timestamps_json' => json_encode($stages),
+                    'next_retry_at' => null, 'error_message' => null, 'completed_at' => null, 'updated_at' => $now,
+                ]);
+                Db::name('generation_jobs')->where('id', $jobId)->update([
+                    'status' => 'running', 'progress_stage' => 'generating',
+                    'progress_message' => '正在核对视频结果。', 'error_message' => null, 'updated_at' => $now,
+                ]);
+                return true;
             }
-            return $this->syncParentLocked($job);
+            if ($action !== 'refund') {
+                return false;
+            }
+            Db::name('generation_job_items')->where('id', $item['id'])->update([
+                'status' => 'failed', 'completed_at' => $now,
+                'error_message' => '本次视频未能交付，暂扣点数已退回。', 'updated_at' => $now,
+            ]);
+            $this->syncParentLocked($job);
+            return true;
         });
     }
 
@@ -337,10 +343,9 @@ final class GenerationItemQueue
                 return null;
             }
             $items = Db::name('generation_job_items')->where('job_id', $jobId)->lock(true)->select()->toArray();
-            $videoRequest = (string) ($job['output_kind'] ?? 'image') === 'video'
-                ? Db::name('video_generation_requests')->where('job_id', $jobId)->lock(true)->find()
-                : null;
-            if (!$this->isCancelable($job, $items, $videoRequest ?: null)) {
+            if ((string) ($job['output_kind'] ?? 'image') !== 'image'
+                || (string) ($job['platform'] ?? '') === 'canvas'
+                || !$this->isCancelable($job, $items)) {
                 return null;
             }
             $now = Web::now();
@@ -377,25 +382,14 @@ final class GenerationItemQueue
             return false;
         }
         $items = Db::name('generation_job_items')->where('job_id', $jobId)->select()->toArray();
-        $videoRequest = (string) ($job['output_kind'] ?? 'image') === 'video'
-            ? Db::name('video_generation_requests')->where('job_id', $jobId)->find()
-            : null;
-        return $this->isCancelable($job, $items, $videoRequest ?: null);
+        return $this->isCancelable($job, $items);
     }
 
-    private function isCancelable(array $job, array $items, ?array $videoRequest): bool
+    private function isCancelable(array $job, array $items): bool
     {
         if (!in_array((string) ($job['status'] ?? ''), ['pending_gateway', 'queued', 'running'], true)
             || trim((string) ($job['new_api_request_id'] ?? '')) !== '') {
             return false;
-        }
-        if ((string) ($job['output_kind'] ?? 'image') === 'video') {
-            if ($videoRequest === null) {
-                return in_array((string) ($job['status'] ?? ''), ['pending_gateway', 'queued'], true);
-            }
-            return (string) ($videoRequest['provider_status'] ?? '') === 'queued'
-                && trim((string) ($videoRequest['provider_request_id'] ?? '')) === ''
-                && (int) ($videoRequest['submit_attempts'] ?? 0) === 0;
         }
         if ($items === []) {
             return in_array((string) ($job['status'] ?? ''), ['pending_gateway', 'queued'], true);
@@ -414,6 +408,11 @@ final class GenerationItemQueue
     {
         $cutoff = date('Y-m-d H:i:s', time() - max(10, $minutes) * 60);
         $now = Web::now();
+        // A stored upstream task ID lets a replacement worker resume querying without another create.
+        $resumedVideos = (int) Db::name('generation_job_items')->where('status', 'processing')
+            ->where('updated_at', '<', $cutoff)->where('request_id', 'like', 'video-task:%')->update([
+                'status' => 'queued', 'worker_slot' => null, 'next_retry_at' => null, 'updated_at' => $now,
+            ]);
         $protectedJobIds = array_map('intval', Db::name('generation_job_items')
             ->where('status', 'processing')
             ->where('updated_at', '<', $cutoff)
@@ -426,11 +425,11 @@ final class GenerationItemQueue
             ->whereNotNull('request_id')
             ->where('request_id', '<>', '')
             ->update([
-                'status' => 'workflow_processing',
+                'status' => 'manual_review',
                 'worker_slot' => null,
-                'next_retry_at' => date('Y-m-d H:i:s', time() + 10),
-                'last_retry_reason' => '上游请求已提交，Worker 心跳中断后继续使用原请求号对账。',
-                'error_message' => null,
+                'next_retry_at' => null,
+                'last_retry_reason' => '上游请求已提交但 Worker 心跳中断，为避免重复扣费已停止自动重发。',
+                'error_message' => '结果状态需要人工核对，系统不会自动重发。',
                 'completed_at' => null,
                 'updated_at' => $now,
             ]);
@@ -450,7 +449,7 @@ final class GenerationItemQueue
                 }
             });
         }
-        return $protected + $requeued;
+        return $resumedVideos + $protected + $requeued;
     }
 
     public function counts(): array
@@ -458,7 +457,6 @@ final class GenerationItemQueue
         $counts = [
             'queued' => 0,
             'processing' => 0,
-            'workflow_processing' => 0,
             'manual_review' => 0,
             'completed' => 0,
             'failed' => 0,
@@ -499,7 +497,7 @@ final class GenerationItemQueue
                 if (!$asset) {
                     $status = 'result_missing';
                     $assetId = null;
-                    $message = '模型处理已结束，但没有保存出可用图片，未产生的图片不会扣费。';
+                    $message = '未能保存可用结果，未交付的结果不会扣点。';
                 }
             }
             $now = Web::now();
@@ -512,7 +510,8 @@ final class GenerationItemQueue
             Db::name('generation_job_items')->where('id', $itemId)->update([
                 'status' => $status, 'asset_id' => $assetId, 'request_id' => $requestId,
                 'stage_timestamps_json' => json_encode($stages, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-                'error_message' => $message, 'worker_slot' => null, 'completed_at' => $now, 'updated_at' => $now,
+                'error_message' => $message, 'worker_slot' => null,
+                'completed_at' => $status === 'manual_review' ? null : $now, 'updated_at' => $now,
             ]);
             if (!$job) {
                 return ['status' => 'orphaned'];
@@ -530,23 +529,18 @@ final class GenerationItemQueue
         $failed = count(array_filter($items, static fn (array $item): bool => in_array($item['status'], ['failed', 'result_missing'], true)));
         $missing = count(array_filter($items, static fn (array $item): bool => $item['status'] === 'result_missing'));
         $processing = count(array_filter($items, static fn (array $item): bool => $item['status'] === 'processing'));
-        $workflowProcessing = count(array_filter(
-            $items,
-            static fn (array $item): bool => $item['status'] === 'workflow_processing'
-        ));
         $manualReview = count(array_filter($items, static fn (array $item): bool => $item['status'] === 'manual_review'));
         $waiting = $total - $completed - $failed - $processing;
         $now = Web::now();
+        $video = VideoJobRequest::isVideo($job);
         if ($processing + $waiting > 0) {
             $parentStatus = $manualReview > 0 ? 'manual_review' : 'running';
             $stage = $manualReview > 0
                 ? 'manual_review'
-                : ($workflowProcessing > 0 ? 'workflow_processing' : ($processing > 0 ? 'generating' : 'queued'));
+                : ($processing > 0 ? 'generating' : 'queued');
             $message = $manualReview > 0
-                ? "已完成 {$completed}/{$total} 张，{$manualReview} 张待人工核对；原请求号已保留，不会重发或自动退款"
-                : ($workflowProcessing > 0
-                    ? "已完成 {$completed}/{$total} 张，{$workflowProcessing} 张模型处理中，系统正复用原请求号收取结果"
-                    : "已完成 {$completed}/{$total} 张，生成中 {$processing} 张，等待 {$waiting} 张");
+                ? '结果待核对，请稍后回来查看。'
+                : "已完成 {$completed}/{$total} 张，生成中 {$processing} 张，等待 {$waiting} 张";
             Db::name('generation_jobs')->where('id', $job['id'])->update([
                 'status' => $parentStatus, 'progress_current' => $completed, 'progress_total' => $total,
                 'progress_stage' => $stage,
@@ -557,7 +551,6 @@ final class GenerationItemQueue
                 'completed',
                 'failed',
                 'processing',
-                'workflowProcessing',
                 'manualReview',
                 'waiting',
                 'total'
@@ -580,6 +573,9 @@ final class GenerationItemQueue
                 ? "任务未保存出可用图片，{$missing} 个结果缺失，可重新排队"
                 : "本次 {$total} 张图片均未生成成功，可重新排队",
         };
+        if ($video) {
+            $message = $finalStatus === 'completed' ? '视频已生成，可以播放或下载。' : '这次没有生成可用视频，暂扣点数已退回。';
+        }
         Db::name('generation_jobs')->where('id', $job['id'])->update([
             'status' => $finalStatus, 'error_message' => $firstError !== '' ? $firstError : null,
             'progress_current' => $completed, 'progress_total' => $total,
@@ -609,7 +605,7 @@ final class GenerationItemQueue
         }
         return (int) Db::name('generation_job_items')->whereIn('id', $missingItemIds)->where('status', 'completed')->update([
             'status' => 'result_missing',
-            'error_message' => '模型处理已结束，但没有保存出可用图片，未产生的图片不会扣费。',
+            'error_message' => '未能保存可用结果，未交付的结果不会扣点。',
             'updated_at' => Web::now(),
         ]);
     }
@@ -639,9 +635,9 @@ final class GenerationItemQueue
             $consumed = min($reserved, $consumed);
             $refund = $reserved - $consumed;
             Db::name('credit_ledger')->where('id', $reservationId)->update($consumed > 0 ? [
-                'type' => 'consume', 'amount' => -$consumed, 'note' => $job['job_no'] . ' 图片子任务结算',
+                'type' => 'consume', 'amount' => -$consumed, 'note' => $job['job_no'] . ' 生成点数结算',
             ] : [
-                'type' => 'generation_refunded', 'note' => $job['job_no'] . ' 图片子任务预扣已退回',
+                'type' => 'generation_refunded', 'note' => $job['job_no'] . ' 暂扣点数已退回',
             ]);
             if ($consumed > 0) {
                 foreach ($items as $item) {
@@ -668,7 +664,7 @@ final class GenerationItemQueue
                     'balance_after' => $balance, 'source' => 'generation_job', 'reference_type' => 'credit_ledger',
                     'reference_id' => (string) $reservationId,
                     'idempotency_key' => 'technical-refund:reservation:' . $reservationId,
-                    'note' => $job['job_no'] . ' 失败图片退款', 'created_at' => $now,
+                    'note' => $job['job_no'] . ' 未交付结果退点', 'created_at' => $now,
                 ]);
                 $failedIds = [];
                 foreach ($items as $item) {

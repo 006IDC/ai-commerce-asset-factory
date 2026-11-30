@@ -6,7 +6,7 @@
         if (!text) return '';
         try {
             var url = new URL(text, window.location.href);
-            if (url.protocol === 'http:' || url.protocol === 'https:') return url.href;
+            if ((url.protocol === 'http:' || url.protocol === 'https:') && !url.username && !url.password) return url.href;
             // Local previews stay images; these URLs must never be reused as navigation links.
             if (url.protocol === 'blob:' && url.origin === window.location.origin) return url.href;
             if (/^data:image\/[a-z0-9.+-]+(?:;[^,]*)?,/i.test(text)) return url.href;
@@ -20,7 +20,7 @@
         if (!String(value || '').trim()) return '#';
         try {
             var url = new URL(String(value || ''), window.location.href);
-            if (url.protocol === 'http:' || url.protocol === 'https:') return url.href;
+            if ((url.protocol === 'http:' || url.protocol === 'https:') && !url.username && !url.password) return url.href;
         } catch (error) {
             // Opening an asset must never execute a script or an active data document.
         }

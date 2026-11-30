@@ -19,7 +19,6 @@ final class StorageMigration
         return [
             'localAssets' => Db::name('assets')->whereLike('file_url', '/storage/%')->where('status', '<>', 'deleted')->count(),
             'localSkus' => Db::name('skus')->whereLike('source_image_path', '/storage/%')->where('status', '<>', 'deleted')->count(),
-            'localDetailProjects' => Db::name('detail_page_projects')->whereLike('source_image_url', '/storage/%')->count(),
             'pending' => Db::name('storage_migrations')->whereIn('status', ['pending', 'processing', 'failed'])->count(),
             'completed' => Db::name('storage_migrations')->where('status', 'completed')->count(),
             'failed' => Db::name('storage_migrations')->where('status', 'failed')->count(),
@@ -38,11 +37,6 @@ final class StorageMigration
         foreach ($skus as $sku) {
             $count += $this->queue('sku', (int) $sku['id'], (int) $sku['merchant_id'], (string) $sku['source_image_path']);
         }
-        $projects = Db::name('detail_page_projects')->whereLike('source_image_url', '/storage/%')->field('id,merchant_id,source_image_url')->select()->toArray();
-        foreach ($projects as $project) {
-            $count += $this->queue('detail_project', (int) $project['id'], (int) $project['merchant_id'], (string) $project['source_image_url']);
-        }
-
         return $count;
     }
 
@@ -82,11 +76,7 @@ final class StorageMigration
                             'updated_at' => Web::now(),
                         ]);
                     } else {
-                        $updated = Db::name('detail_page_projects')->where('id', $row['source_id'])->where('source_image_url', $row['source_url'])->update([
-                            'source_image_url' => $targetUrl,
-                            'source_image_backup_url' => $row['source_url'],
-                            'updated_at' => Web::now(),
-                        ]);
+                        throw new RuntimeException('该历史存储迁移类型已停用');
                     }
                     if (!$updated) {
                         throw new RuntimeException('业务记录已变化，请重新扫描');

@@ -43,8 +43,10 @@ if (!function_exists('job_status_label')) {
     function job_status_label(mixed $status): string
     {
         return [
-            'pending_gateway' => '等待模型配置',
+            'pending_gateway' => '服务暂时不可用',
             'queued' => '排队中',
+            'processing' => '处理中',
+            'retrying' => '正在恢复',
             'running' => '生成中',
             'workflow_processing' => '模型处理中',
             'slow_processing' => '处理较慢',
@@ -59,12 +61,12 @@ if (!function_exists('job_status_label')) {
             'upgraded' => '已升级',
             'purged' => '已彻底删除',
             'replaced' => '已被替换',
-            'untracked' => '待补充请求 ID',
+            'untracked' => '等待确认结果',
             'unused' => '未兑换',
             'redeemed' => '已兑换',
             'disabled' => '已停用',
             'expired' => '已过期',
-        ][(string) $status] ?? (string) $status;
+        ][(string) $status] ?? '状态更新中';
     }
 }
 
@@ -88,6 +90,7 @@ if (!function_exists('platform_label')) {
             'mercado_libre' => 'Mercado Libre',
             'canvas' => '画布编辑',
             'free' => '自由创作',
+            'video_create' => '视频创作',
         ][(string) $platform] ?? (string) $platform;
     }
 }
@@ -109,9 +112,9 @@ if (!function_exists('generation_language_options')) {
     function generation_language_options(): array
     {
         return [
-            'zh-CN' => '简体中文', 'zh-TW' => '繁体中文', 'en-US' => 'English', 'ja-JP' => '日本語',
-            'ko-KR' => '한국어', 'es-ES' => 'Español', 'de-DE' => 'Deutsch', 'fr-FR' => 'Français',
-            'pt-BR' => 'Português', 'ar-SA' => 'العربية',
+            'zh-CN' => '简体中文',
+            'zh-TW' => '繁體中文',
+            'en-US' => 'English',
         ];
     }
 }
@@ -152,12 +155,14 @@ if (!function_exists('asset_type_label')) {
         }
         return [
             'main' => '商品主图',
+            'main_image' => '商品主图',
             'secondary' => '商品副图',
             'scene' => '实际使用场景',
             'lifestyle' => '生活方式氛围图',
             'detail' => '材质细节特写',
             'multi_angle' => '多视角展示图',
             'feature' => '卖点构图图',
+            'listing_feature' => '商品卖点图',
             'package' => '包装套装图',
             'model' => '模特 / 手持展示图',
             'cover' => '短视频封面',
@@ -165,6 +170,7 @@ if (!function_exists('asset_type_label')) {
             'canvas_upload' => '画布本地图片',
             'canvas_design' => '空白画板作品',
             'free' => '自由创作图',
+            'free_create' => '自由创作图',
             'product_video' => '商品短视频',
         ][(string) $type] ?? (string) $type;
     }
@@ -186,11 +192,7 @@ if (!function_exists('asset_type_options')) {
             'scene' => ['label' => '实际使用场景', 'hint' => '放入真实生活使用环境'],
             'lifestyle' => ['label' => '生活方式氛围图', 'hint' => '营造审美和消费场景'],
             'detail' => ['label' => '材质细节特写', 'hint' => '突出材质、工艺和结构'],
-            'multi_angle' => ['label' => '多视角展示图', 'hint' => '同画面呈现多个角度'],
             'feature' => ['label' => '卖点构图图', 'hint' => '局部放大并生成中文卖点标注'],
-            'package' => ['label' => '包装套装图', 'hint' => '展示包装、配件和组合'],
-            'model' => ['label' => '模特 / 手持展示图', 'hint' => '适合穿戴、手持和体感商品'],
-            'cover' => ['label' => '短视频封面', 'hint' => '主体集中、适合封面裁切'],
         ];
     }
 }
@@ -415,6 +417,81 @@ if (!function_exists('record_status_label')) {
     }
 }
 
+if (!function_exists('commerce_status_label')) {
+    function commerce_status_label(mixed $status): string
+    {
+        return [
+            'auth_pending' => '待完成授权',
+            'active' => '正常使用',
+            'refresh_required' => '需要刷新授权',
+            'expired' => '授权已过期',
+            'permission_changed' => '店铺权限已变化',
+            'revoked' => '已解除连接',
+            'error' => '连接异常',
+            'draft' => '待启用',
+            'paused' => '已暂停',
+            'queued' => '等待处理',
+            'running' => '处理中',
+            'review_required' => '待查看结果',
+            'completed' => '已完成',
+            'failed' => '需要处理',
+            'needs_supply' => '待匹配货源',
+            'supply_matched' => '已匹配货源',
+            'rejected' => '不符合计划',
+            'inactive' => '已停用',
+            'needs_confirmation' => '待最终确认',
+            'confirmed' => '已确认',
+            'archived' => '已归档',
+            'preflight_failed' => '预检未通过',
+            'ready_to_confirm' => '待确认上架',
+            'submitting' => '正在提交',
+            'result_unknown' => '等待平台核对',
+            'submitted' => '平台已接收',
+            'reviewing' => '平台审核中',
+            'listed' => '已上架',
+            'offline' => '已下架',
+            'pending' => '待核对',
+            'verified' => '资质已核对',
+            'not_required' => '无需额外资质',
+        ][(string) $status] ?? '状态待确认';
+    }
+
+    function commerce_status_tone(mixed $status): string
+    {
+        return match ((string) $status) {
+            'active', 'completed', 'confirmed', 'verified', 'listed', 'supply_matched' => 'success',
+            'failed', 'error', 'expired', 'permission_changed', 'rejected', 'preflight_failed' => 'danger',
+            'auth_pending', 'refresh_required', 'review_required', 'needs_supply', 'needs_confirmation',
+            'ready_to_confirm', 'result_unknown', 'pending' => 'warning',
+            'queued', 'running', 'submitting', 'submitted', 'reviewing' => 'info',
+            default => 'neutral',
+        };
+    }
+
+    function commerce_dataset_label(mixed $dataset): string
+    {
+        return [
+            'shop_overview' => '店铺经营概况',
+            'shop_products' => '在售商品表现',
+            'shop_performance' => '店铺经营表现',
+            'category_opportunities' => '类目商品机会',
+            'category_ranking' => '类目商品排行',
+            'industry_signals' => '行业趋势信号',
+        ][(string) $dataset] ?? '已授权数据来源';
+    }
+
+    function commerce_source_label(mixed $source): string
+    {
+        return [
+            'merchant_input' => '商家录入',
+            'merchant_file' => '商家文件',
+            'authorized_supplier_api' => '授权供货接口',
+            'authorized_erp' => '授权 ERP',
+            'official_api' => '官方接口',
+        ][(string) $source] ?? '已授权来源';
+    }
+}
+
 if (!function_exists('member_role_label')) {
     function member_role_label(mixed $role): string
     {
@@ -493,6 +570,17 @@ if (!function_exists('localized_job_error')) {
         }
 
         return \app\service\VisibleCopy::merchantGenerationError($message);
+    }
+}
+
+if (!function_exists('merchant_operation_error')) {
+    function merchant_operation_error(mixed $message, string $fallback = '操作未完成，请稍后重试。'): string
+    {
+        if (!class_exists(\app\service\VisibleCopy::class, false)) {
+            require_once __DIR__ . '/service/VisibleCopy.php';
+        }
+
+        return \app\service\VisibleCopy::merchantOperationError($message, $fallback);
     }
 }
 

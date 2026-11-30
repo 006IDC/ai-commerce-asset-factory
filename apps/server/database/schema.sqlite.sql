@@ -855,3 +855,295 @@ CREATE INDEX IF NOT EXISTS idx_cards_redeemed_merchant ON redemption_cards(redee
 CREATE INDEX IF NOT EXISTS idx_moderation_checks_hash ON content_moderation_checks(content_hash, status);
 CREATE INDEX IF NOT EXISTS idx_content_violations_created ON content_violations(created_at);
 CREATE INDEX IF NOT EXISTS idx_login_throttle_lookup ON login_throttle_events(scope, key_type, key_hash, created_at);
+
+CREATE TABLE IF NOT EXISTS commerce_shop_connections (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    merchant_id INTEGER NOT NULL,
+    connection_ref TEXT NOT NULL UNIQUE,
+    platform TEXT NOT NULL DEFAULT 'douyin',
+    external_shop_id TEXT NULL,
+    shop_name TEXT NULL,
+    status TEXT NOT NULL DEFAULT 'auth_pending',
+    scopes_json TEXT NOT NULL DEFAULT '[]',
+    access_token_ciphertext TEXT NULL,
+    refresh_token_ciphertext TEXT NULL,
+    token_fingerprint TEXT NULL,
+    connection_epoch INTEGER NOT NULL DEFAULT 0,
+    expires_at TEXT NULL,
+    last_synced_at TEXT NULL,
+    last_error_code TEXT NULL,
+    last_error_message TEXT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (merchant_id, platform, external_shop_id),
+    FOREIGN KEY (merchant_id) REFERENCES merchants(id)
+);
+CREATE INDEX IF NOT EXISTS idx_commerce_connections_merchant ON commerce_shop_connections(merchant_id, status, id);
+
+CREATE TABLE IF NOT EXISTS commerce_authorization_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    merchant_id INTEGER NOT NULL,
+    merchant_user_id INTEGER NOT NULL,
+    connection_id INTEGER NOT NULL,
+    state_hash TEXT NOT NULL UNIQUE,
+    status TEXT NOT NULL DEFAULT 'pending',
+    expires_at TEXT NOT NULL,
+    consumed_at TEXT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (merchant_id) REFERENCES merchants(id),
+    FOREIGN KEY (merchant_user_id) REFERENCES merchant_users(id),
+    FOREIGN KEY (connection_id) REFERENCES commerce_shop_connections(id)
+);
+CREATE INDEX IF NOT EXISTS idx_commerce_authorization_pending ON commerce_authorization_sessions(merchant_id, merchant_user_id, status, expires_at);
+
+CREATE TABLE IF NOT EXISTS commerce_sync_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    merchant_id INTEGER NOT NULL,
+    connection_id INTEGER NOT NULL,
+    connection_epoch INTEGER NOT NULL,
+    dataset TEXT NOT NULL,
+    window_from TEXT NULL,
+    window_to TEXT NULL,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    status TEXT NOT NULL DEFAULT 'queued',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    record_count INTEGER NOT NULL DEFAULT 0,
+    checkpoint_json TEXT NOT NULL DEFAULT '{}',
+    error_code TEXT NULL,
+    error_message TEXT NULL,
+    available_at TEXT NOT NULL,
+    started_at TEXT NULL,
+    heartbeat_at TEXT NULL,
+    finished_at TEXT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (merchant_id) REFERENCES merchants(id),
+    FOREIGN KEY (connection_id) REFERENCES commerce_shop_connections(id)
+);
+CREATE INDEX IF NOT EXISTS idx_commerce_sync_claim ON commerce_sync_runs(status, available_at, id);
+CREATE INDEX IF NOT EXISTS idx_commerce_sync_merchant ON commerce_sync_runs(merchant_id, dataset, id);
+
+CREATE TABLE IF NOT EXISTS commerce_data_snapshots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    merchant_id INTEGER NOT NULL,
+    connection_id INTEGER NOT NULL,
+    sync_run_id INTEGER NOT NULL,
+    snapshot_key TEXT NOT NULL UNIQUE,
+    dataset TEXT NOT NULL,
+    source_record_id TEXT NOT NULL,
+    record_hash TEXT NOT NULL,
+    collected_at TEXT NOT NULL,
+    record_json TEXT NOT NULL,
+    provenance_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (merchant_id) REFERENCES merchants(id),
+    FOREIGN KEY (connection_id) REFERENCES commerce_shop_connections(id),
+    FOREIGN KEY (sync_run_id) REFERENCES commerce_sync_runs(id)
+);
+CREATE INDEX IF NOT EXISTS idx_commerce_snapshots_merchant ON commerce_data_snapshots(merchant_id, dataset, collected_at);
+
+CREATE TABLE IF NOT EXISTS commerce_selection_plans (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    merchant_id INTEGER NOT NULL,
+    connection_id INTEGER NULL,
+    connection_epoch INTEGER NULL,
+    plan_ref TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'draft',
+    category_refs_json TEXT NOT NULL DEFAULT '[]',
+    data_sources_json TEXT NOT NULL DEFAULT '[]',
+    scoring_policy_json TEXT NOT NULL DEFAULT '{}',
+    daily_candidate_limit INTEGER NOT NULL DEFAULT 10,
+    created_by_user_id INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (merchant_id, plan_ref, version),
+    FOREIGN KEY (merchant_id) REFERENCES merchants(id),
+    FOREIGN KEY (connection_id) REFERENCES commerce_shop_connections(id),
+    FOREIGN KEY (created_by_user_id) REFERENCES merchant_users(id)
+);
+CREATE INDEX IF NOT EXISTS idx_commerce_selection_plans ON commerce_selection_plans(merchant_id, status, id);
+
+CREATE TABLE IF NOT EXISTS commerce_selection_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    merchant_id INTEGER NOT NULL,
+    plan_id INTEGER NOT NULL,
+    plan_version INTEGER NOT NULL,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    snapshot_set_hash TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'queued',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    candidate_count INTEGER NOT NULL DEFAULT 0,
+    checkpoint_json TEXT NOT NULL DEFAULT '{}',
+    error_code TEXT NULL,
+    error_message TEXT NULL,
+    available_at TEXT NOT NULL,
+    started_at TEXT NULL,
+    heartbeat_at TEXT NULL,
+    finished_at TEXT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (merchant_id) REFERENCES merchants(id),
+    FOREIGN KEY (plan_id) REFERENCES commerce_selection_plans(id)
+);
+CREATE INDEX IF NOT EXISTS idx_commerce_selection_run_claim ON commerce_selection_runs(status, available_at, id);
+CREATE INDEX IF NOT EXISTS idx_commerce_selection_run_merchant ON commerce_selection_runs(merchant_id, status, id);
+
+CREATE TABLE IF NOT EXISTS commerce_selection_candidates (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    merchant_id INTEGER NOT NULL,
+    connection_id INTEGER NULL,
+    snapshot_id INTEGER NULL,
+    selection_run_id INTEGER NULL,
+    candidate_key TEXT NOT NULL UNIQUE,
+    source_type TEXT NOT NULL,
+    dataset TEXT NOT NULL,
+    source_record_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    category_ref TEXT NOT NULL,
+    collected_at TEXT NOT NULL,
+    metric_from TEXT NOT NULL,
+    metric_to TEXT NOT NULL,
+    metric_timezone TEXT NOT NULL,
+    methodology TEXT NOT NULL,
+    metrics_json TEXT NOT NULL,
+    evidence_json TEXT NOT NULL,
+    score_json TEXT NOT NULL DEFAULT '{}',
+    matched_supply_item_id INTEGER NULL,
+    supply_status TEXT NOT NULL DEFAULT 'needs_supply',
+    status TEXT NOT NULL DEFAULT 'discovered',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (merchant_id) REFERENCES merchants(id),
+    FOREIGN KEY (connection_id) REFERENCES commerce_shop_connections(id),
+    FOREIGN KEY (snapshot_id) REFERENCES commerce_data_snapshots(id),
+    FOREIGN KEY (selection_run_id) REFERENCES commerce_selection_runs(id)
+);
+CREATE INDEX IF NOT EXISTS idx_commerce_candidates_merchant ON commerce_selection_candidates(merchant_id, status, id);
+CREATE INDEX IF NOT EXISTS idx_commerce_candidates_category ON commerce_selection_candidates(merchant_id, category_ref, id);
+
+CREATE TABLE IF NOT EXISTS commerce_supply_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    merchant_id INTEGER NOT NULL,
+    supply_ref TEXT NOT NULL,
+    supply_version TEXT NOT NULL,
+    source_type TEXT NOT NULL,
+    title TEXT NOT NULL,
+    category_ref TEXT NOT NULL,
+    skus_json TEXT NOT NULL,
+    facts_json TEXT NOT NULL,
+    images_json TEXT NOT NULL,
+    qualification_status TEXT NOT NULL,
+    qualifications_json TEXT NOT NULL,
+    fulfillment_json TEXT NOT NULL,
+    provenance_json TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (merchant_id, supply_ref, supply_version),
+    FOREIGN KEY (merchant_id) REFERENCES merchants(id)
+);
+CREATE INDEX IF NOT EXISTS idx_commerce_supply_merchant ON commerce_supply_items(merchant_id, status, id);
+
+CREATE TABLE IF NOT EXISTS commerce_product_dossiers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    merchant_id INTEGER NOT NULL,
+    candidate_id INTEGER NOT NULL,
+    supply_item_id INTEGER NOT NULL,
+    version INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'draft',
+    title TEXT NOT NULL,
+    category_ref TEXT NOT NULL,
+    skus_json TEXT NOT NULL,
+    facts_json TEXT NOT NULL,
+    images_json TEXT NOT NULL,
+    qualification_status TEXT NOT NULL,
+    qualifications_json TEXT NOT NULL,
+    fulfillment_json TEXT NOT NULL,
+    provenance_json TEXT NOT NULL,
+    pending_confirmation_json TEXT NOT NULL DEFAULT '[]',
+    copy_status TEXT NOT NULL DEFAULT 'not_started',
+    copy_version INTEGER NOT NULL DEFAULT 0,
+    copy_payload_json TEXT NULL,
+    copy_provenance_json TEXT NULL,
+    copy_source_hash TEXT NULL,
+    copy_model TEXT NULL,
+    copy_prompt_code TEXT NULL,
+    copy_prompt_hash TEXT NULL,
+    copy_request_id TEXT NULL,
+    copy_error_message TEXT NULL,
+    copy_updated_by_user_id INTEGER NULL,
+    copy_generated_at TEXT NULL,
+    copy_confirmed_at TEXT NULL,
+    confirmed_by_user_id INTEGER NULL,
+    confirmed_at TEXT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (merchant_id, candidate_id, version),
+    FOREIGN KEY (merchant_id) REFERENCES merchants(id),
+    FOREIGN KEY (candidate_id) REFERENCES commerce_selection_candidates(id),
+    FOREIGN KEY (supply_item_id) REFERENCES commerce_supply_items(id),
+    FOREIGN KEY (confirmed_by_user_id) REFERENCES merchant_users(id),
+    FOREIGN KEY (copy_updated_by_user_id) REFERENCES merchant_users(id)
+);
+CREATE INDEX IF NOT EXISTS idx_commerce_dossiers_merchant ON commerce_product_dossiers(merchant_id, status, id);
+CREATE INDEX IF NOT EXISTS idx_commerce_dossiers_copy ON commerce_product_dossiers(merchant_id, copy_status, id);
+
+CREATE TABLE IF NOT EXISTS commerce_listing_publications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    merchant_id INTEGER NOT NULL,
+    connection_id INTEGER NOT NULL,
+    connection_epoch INTEGER NOT NULL,
+    dossier_id INTEGER NOT NULL,
+    dossier_version INTEGER NOT NULL,
+    publish_mode TEXT NOT NULL DEFAULT 'draft',
+    automation_level TEXT NOT NULL DEFAULT 'L2',
+    status TEXT NOT NULL DEFAULT 'draft',
+    normalized_payload_hash TEXT NOT NULL,
+    client_request_id TEXT NOT NULL,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    preflight_json TEXT NOT NULL DEFAULT '{}',
+    confirmation_json TEXT NOT NULL DEFAULT '{}',
+    platform_payload_json TEXT NOT NULL DEFAULT '{}',
+    platform_request_id TEXT NULL,
+    external_listing_id TEXT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    available_at TEXT NOT NULL,
+    heartbeat_at TEXT NULL,
+    last_error_code TEXT NULL,
+    last_error_message TEXT NULL,
+    submitted_at TEXT NULL,
+    reconciled_at TEXT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (merchant_id, connection_id, client_request_id),
+    FOREIGN KEY (merchant_id) REFERENCES merchants(id),
+    FOREIGN KEY (connection_id) REFERENCES commerce_shop_connections(id),
+    FOREIGN KEY (dossier_id) REFERENCES commerce_product_dossiers(id)
+);
+CREATE INDEX IF NOT EXISTS idx_commerce_publication_claim ON commerce_listing_publications(status, available_at, id);
+CREATE INDEX IF NOT EXISTS idx_commerce_publication_merchant ON commerce_listing_publications(merchant_id, status, id);
+
+CREATE TABLE IF NOT EXISTS commerce_publication_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    merchant_id INTEGER NOT NULL,
+    publication_id INTEGER NOT NULL,
+    event_key TEXT NOT NULL UNIQUE,
+    event_type TEXT NOT NULL,
+    from_status TEXT NULL,
+    to_status TEXT NOT NULL,
+    platform_request_id TEXT NULL,
+    details_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (merchant_id) REFERENCES merchants(id),
+    FOREIGN KEY (publication_id) REFERENCES commerce_listing_publications(id)
+);
+CREATE INDEX IF NOT EXISTS idx_commerce_publication_events ON commerce_publication_events(publication_id, id);
+
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    version TEXT PRIMARY KEY,
+    checksum TEXT NOT NULL,
+    applied_at TEXT NOT NULL
+);

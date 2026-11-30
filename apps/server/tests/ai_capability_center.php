@@ -203,9 +203,8 @@ try {
         ->find();
     if (!$compatibilityRow
         || !array_key_exists('workflow_version_id', $compatibilityRow)
-        || !array_key_exists('restriction_json', $compatibilityRow)
-        || json_decode((string) $compatibilityRow['restriction_json'], true) !== []) {
-        throw new RuntimeException('Business compatibility did not preserve structured workflow/restriction fields.');
+        || array_key_exists('restriction_json', $compatibilityRow)) {
+        throw new RuntimeException('Business compatibility did not preserve workflow evidence or retained the unused restriction field.');
     }
     $testRecordId = (int) Db::name('ai_capability_tests')->insertGetId([
         'ai_model_id' => $suggestedId,
@@ -262,15 +261,16 @@ try {
 
     $modelTestSource = (string) file_get_contents(dirname(__DIR__) . '/app/service/AiModelTestService.php');
     $newApiSource = (string) file_get_contents(dirname(__DIR__) . '/app/service/NewApiClient.php');
+    $newApiCapabilitySource = (string) file_get_contents(dirname(__DIR__) . '/app/service/NewApiCapabilityTests.php');
     $controllerSource = (string) file_get_contents(dirname(__DIR__) . '/app/controller/AdminAiCapabilities.php');
     $routesSource = (string) file_get_contents(dirname(__DIR__) . '/route/app.php');
     $detailViewSource = (string) file_get_contents(dirname(__DIR__) . '/view/admin/ai_model_detail.php');
     foreach ([
         'service same-task refresh' => str_contains($modelTestSource, 'refreshVideoTest')
             && str_contains($modelTestSource, "if ((string) (\$test['status'] ?? '') !== 'pending')"),
-        'provider task status refresh' => str_contains($newApiSource, 'refreshVideoCapabilityTest')
-            && str_contains($newApiSource, '$this->videoStatus(')
-            && str_contains($newApiSource, '已保存可播放样例'),
+        'provider task status refresh' => str_contains($newApiCapabilitySource, 'refreshVideoCapabilityTest')
+            && str_contains($newApiCapabilitySource, '$this->videoStatus(')
+            && str_contains($newApiCapabilitySource, '已保存可播放样例'),
         'refresh route' => str_contains($routesSource, 'video-test-refresh'),
         'no-new-charge audit' => str_contains($controllerSource, "'new_paid_request_started' => false"),
         'pending task action' => str_contains($detailViewSource, '刷新同一测试任务')

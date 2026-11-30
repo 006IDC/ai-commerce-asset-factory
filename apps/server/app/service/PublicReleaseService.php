@@ -8,7 +8,11 @@ use RuntimeException;
 
 final class PublicReleaseService
 {
+    private const CURRENT_ARCHITECTURE_MIN_VERSION = '0.63.5';
+    private const LATEST_LIMIT = 6;
+
     public const FILTERS = [
+        'latest' => '最近更新',
         'all' => '全部',
         'milestones' => '里程碑',
         'creation-workflow' => '创作与工作流',
@@ -35,13 +39,17 @@ final class PublicReleaseService
         $this->validated = array_map([$this, 'publicFields'], array_values(array_filter(
             $rows,
             static fn (array $row): bool => !empty($row['visible'])
+                && version_compare((string) ($row['version'] ?? '0.0.0'), self::CURRENT_ARCHITECTURE_MIN_VERSION, '>=')
         )));
         return $this->validated;
     }
 
     public function filtered(string $filter): array
     {
-        $filter = array_key_exists($filter, self::FILTERS) ? $filter : 'all';
+        $filter = array_key_exists($filter, self::FILTERS) ? $filter : 'latest';
+        if ($filter === 'latest') {
+            return array_slice($this->all(), 0, self::LATEST_LIMIT);
+        }
         return array_values(array_filter($this->all(), static function (array $row) use ($filter): bool {
             return match ($filter) {
                 'milestones' => !empty($row['milestone']),
@@ -88,9 +96,13 @@ final class PublicReleaseService
             '/root@/i',
             '#/(?:opt|etc|root|var)/#i',
             '/\b\d{1,3}(?:\.\d{1,3}){3}\b/',
-            '/internal\.example\.com/i',
+            '/\b(?:https?:\/\/)?(?:[a-z0-9-]+\.)+(?!example\.(?:com|org|net)\b)[a-z]{2,}(?:\/[^\s]*)?/i',
             '/sub2api/i',
             '/comfyui/i',
+        ];
+        $engineeringCopyPatterns = [
+            '/(?:热修复|原生滚动|当前架构|已退役|断点|缓存|幂等|质量门|上游)/u',
+            '/\bjson\b/i',
         ];
 
         foreach (array_values($rows) as $index => $row) {
@@ -133,6 +145,14 @@ final class PublicReleaseService
                 if (preg_match($pattern, $publicText)) {
                     $errors[] = "版本 {$version} 公开文案包含敏感信息";
                     break;
+                }
+            }
+            if (!empty($row['visible']) && version_compare($version, self::CURRENT_ARCHITECTURE_MIN_VERSION, '>=')) {
+                foreach ($engineeringCopyPatterns as $pattern) {
+                    if (preg_match($pattern, $publicText)) {
+                        $errors[] = "版本 {$version} 公开文案包含内部工程术语";
+                        break;
+                    }
                 }
             }
         }

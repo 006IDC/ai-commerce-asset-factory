@@ -44,6 +44,53 @@ final class SecretCipher
         return $plain;
     }
 
+    public function encryptScoped(string $value, string $context): string
+    {
+        $context = $this->requiredContext($context);
+        $iv = random_bytes(12);
+        $tag = '';
+        $ciphertext = openssl_encrypt(
+            $value,
+            'aes-256-gcm',
+            $this->key(),
+            OPENSSL_RAW_DATA,
+            $iv,
+            $tag,
+            $context
+        );
+        if ($ciphertext === false) {
+            throw new RuntimeException('敏感数据加密失败。');
+        }
+
+        return 'enc:v2:' . base64_encode($iv . $tag . $ciphertext);
+    }
+
+    public function decryptScoped(string $value, string $context): string
+    {
+        $context = $this->requiredContext($context);
+        if (!str_starts_with($value, 'enc:v2:')) {
+            throw new RuntimeException('敏感数据不是作用域加密格式。');
+        }
+        $decoded = base64_decode(substr($value, 7), true);
+        if ($decoded === false || strlen($decoded) < 28) {
+            throw new RuntimeException('敏感数据格式无效。');
+        }
+        $plain = openssl_decrypt(
+            substr($decoded, 28),
+            'aes-256-gcm',
+            $this->key(),
+            OPENSSL_RAW_DATA,
+            substr($decoded, 0, 12),
+            substr($decoded, 12, 16),
+            $context
+        );
+        if ($plain === false) {
+            throw new RuntimeException('敏感数据解密失败，请检查 APP_KEY 和数据作用域。');
+        }
+
+        return $plain;
+    }
+
     public function fingerprint(string $value, string $context): string
     {
         return hash_hmac('sha256', $context . "\0" . $value, $this->key());
@@ -63,5 +110,15 @@ final class SecretCipher
         }
 
         return hash('sha256', $appKey, true);
+    }
+
+    private function requiredContext(string $context): string
+    {
+        $context = trim($context);
+        if ($context === '') {
+            throw new RuntimeException('敏感数据加密作用域不能为空。');
+        }
+
+        return $context;
     }
 }

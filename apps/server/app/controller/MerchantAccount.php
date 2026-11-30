@@ -45,7 +45,7 @@ final class MerchantAccount extends BaseController
         try {
             $verification->send($email, 'change_email', (int) $user['id'], $this->request->ip());
         } catch (\Throwable $exception) {
-            return Web::redirect('/workspace/account', $exception->getMessage(), 'error');
+            return Web::redirect('/workspace/account', merchant_operation_error($exception->getMessage(), '验证码暂时无法发送，请稍后重试。'), 'error');
         }
         Session::set('pending_account_email', $email);
 
@@ -70,7 +70,7 @@ final class MerchantAccount extends BaseController
                 Db::name('merchant_users')->where('id', $user['id'])->update(['email' => $email, 'updated_at' => Web::now()]);
             });
         } catch (\Throwable $exception) {
-            return Web::redirect('/workspace/account', $exception->getMessage(), 'error');
+            return Web::redirect('/workspace/account', merchant_operation_error($exception->getMessage(), '邮箱没有修改成功，请检查验证码后重试。'), 'error');
         }
         Session::delete('pending_account_email');
         Audit::log('merchant_user', (int) $user['id'], 'account.email.update', 'merchant_user', (int) $user['id'], $this->request->ip(), ['email' => $email]);
@@ -111,7 +111,7 @@ final class MerchantAccount extends BaseController
         try {
             $credits = $cards->redeem((string) $this->request->post('code', ''), (int) $merchant['id'], (int) $user['id']);
         } catch (\Throwable $exception) {
-            return Web::redirect('/workspace/usage', $exception->getMessage(), 'error');
+            return Web::redirect('/workspace/usage', merchant_operation_error($exception->getMessage(), '卡密兑换没有完成，请检查卡密后重试。'), 'error');
         }
         Audit::log('merchant_user', (int) $user['id'], 'redemption_card.redeem', 'merchant', (int) $merchant['id'], $this->request->ip(), ['credits' => $credits]);
 

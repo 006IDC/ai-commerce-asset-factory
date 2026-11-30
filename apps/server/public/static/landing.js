@@ -6,7 +6,7 @@
         if (!text) return '';
         try {
             var url = new URL(text, window.location.href);
-            if (url.protocol === 'http:' || url.protocol === 'https:') return url.href;
+            if ((url.protocol === 'http:' || url.protocol === 'https:') && !url.username && !url.password) return url.href;
             // Local previews stay images; these URLs must never be reused as navigation links.
             if (url.protocol === 'blob:' && url.origin === window.location.origin) return url.href;
             if (/^data:image\/[a-z0-9.+-]+(?:;[^,]*)?,/i.test(text)) return url.href;
@@ -16,7 +16,7 @@
         return '';
     }
 
-    var DRAFT_KEY = 'asset-factory-product-launch-v1';
+    var DRAFT_KEY = 'asset-factory-product-suite-v2';
     var MAX_REFERENCES = 6;
     var MAX_REFERENCE_BYTES = 24 * 1024 * 1024;
     var ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -32,6 +32,24 @@
         if (!menu) {
             return;
         }
+        var summary = menu.querySelector('summary');
+        function syncMenuState() {
+            if (summary) {
+                summary.setAttribute('aria-expanded', menu.open ? 'true' : 'false');
+                summary.setAttribute('aria-label', menu.open ? '关闭导航' : '打开导航');
+            }
+        }
+        if (summary) {
+            summary.addEventListener('keydown', function (event) {
+                if (event.key !== 'Enter' && event.key !== ' ') {
+                    return;
+                }
+                event.preventDefault();
+                menu.open = !menu.open;
+                syncMenuState();
+            });
+        }
+        menu.addEventListener('toggle', syncMenuState);
         menu.querySelectorAll('a').forEach(function (link) {
             link.addEventListener('click', function () {
                 menu.open = false;
@@ -45,12 +63,51 @@
         document.addEventListener('keydown', function (event) {
             if (event.key === 'Escape' && menu.open) {
                 menu.open = false;
-                var summary = menu.querySelector('summary');
                 if (summary) {
                     summary.focus();
                 }
             }
         });
+        syncMenuState();
+    }
+
+    function setupStableAnchorNavigation() {
+        var supported = ['#create', '#workflow', '#pricing'];
+        var pendingFrame = 0;
+
+        function alignTarget() {
+            if (supported.indexOf(window.location.hash) === -1) {
+                return;
+            }
+            var target = document.querySelector(window.location.hash);
+            if (!target) {
+                return;
+            }
+            var anchor = target.querySelector('.landing-section-heading') || target;
+            var header = document.querySelector('.landing-header');
+            var headerHeight = header ? header.getBoundingClientRect().height : 0;
+            var top = Math.max(0, anchor.getBoundingClientRect().top + window.scrollY - headerHeight - 12);
+            window.scrollTo({top: top, behavior: 'auto'});
+        }
+
+        function scheduleAlignment() {
+            window.cancelAnimationFrame(pendingFrame);
+            pendingFrame = window.requestAnimationFrame(function () {
+                pendingFrame = window.requestAnimationFrame(alignTarget);
+            });
+        }
+
+        function alignAfterHashChange() {
+            scheduleAlignment();
+            window.setTimeout(scheduleAlignment, 120);
+        }
+
+        window.addEventListener('hashchange', alignAfterHashChange);
+        window.addEventListener('load', scheduleAlignment, {once: true});
+        if (document.fonts && document.fonts.ready) {
+            document.fonts.ready.then(scheduleAlignment).catch(function () {});
+        }
+        scheduleAlignment();
     }
 
     function setupGuestCreation() {
@@ -64,7 +121,6 @@
         var previews = form.querySelector('[data-guest-upload-previews]');
         var brief = form.querySelector('[data-guest-brief]');
         var count = form.querySelector('[data-guest-brief-count]');
-        var plan = form.querySelector('[data-guest-plan]');
         var platform = form.querySelector('[data-guest-platform]');
         var language = form.querySelector('[data-guest-language]');
         var submit = form.querySelector('[data-guest-submit]');
@@ -99,7 +155,7 @@
             count.textContent = String(brief.value.length);
             submit.disabled = selectedFiles.length === 0;
             if (!submit.disabled) {
-                setMessage('已选择 ' + selectedFiles.length + ' 张商品图。注册后重新选择图片，系统将直接开始整理商品资料。', false);
+                setMessage('已选择 ' + selectedFiles.length + ' 张商品参考图。注册后需重新选择图片。', false);
             } else {
                 setMessage('请先添加至少一张清晰的商品图片。', false);
             }
@@ -265,12 +321,11 @@
             var draft = {
                 schemaVersion: 1,
                 creativeBrief: brief.value.slice(0, 1200),
-                launchPlan: plan.value,
                 platform: platform.value,
                 language: language.value,
                 referenceNames: selectedFiles.map(function (file) { return file.name.slice(0, 180); }),
                 savedAt: new Date().toISOString(),
-                source: 'landing_product_launch'
+                source: 'landing_product_suite'
             };
             try {
                 window.sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
@@ -279,7 +334,7 @@
                 return;
             }
             releasePreviewUrls();
-            window.location.assign('/register?return_to=%2Fworkspace%2Fgenerate&source=landing_product_launch');
+            window.location.assign('/register?return_to=%2Fworkspace%2Fgenerate&source=landing_product_suite');
         });
 
         window.addEventListener('pagehide', releasePreviewUrls);
@@ -372,7 +427,9 @@
                     item.setAttribute('aria-pressed', item === button ? 'true' : 'false');
                 });
                 releases.forEach(function (release) {
-                    release.hidden = filter === 'milestones'
+                    release.hidden = filter === 'latest'
+                        ? release.getAttribute('data-release-latest') !== '1'
+                        : filter === 'milestones'
                         ? release.getAttribute('data-release-milestone') !== '1'
                         : filter !== 'all' && release.getAttribute('data-release-category') !== filter;
                 });
@@ -383,6 +440,7 @@
     document.addEventListener('DOMContentLoaded', function () {
         createIcons();
         setupMobileMenu();
+        setupStableAnchorNavigation();
         setupGuestCreation();
         setupReleaseDrawer();
     });

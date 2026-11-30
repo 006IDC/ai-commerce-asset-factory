@@ -63,7 +63,6 @@ $changed = $settings->setMany([
     'sub2api_base_url' => $baseUrl,
     'sub2api_service_key' => $serviceKey,
     'sub2api_timeout_seconds' => (string) $timeout,
-    'sub2api_image_async_enabled' => '0',
     'sub2api_gray_merchant_ids' => json_encode($grayMerchantIds, JSON_UNESCAPED_SLASHES),
 ], $adminId);
 $runtime = $app->make(Sub2ApiClient::class)->runtimeStatus();

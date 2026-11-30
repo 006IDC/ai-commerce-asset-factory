@@ -13,8 +13,8 @@ final class PublicSite extends BaseController
 {
     public function releases(PublicReleaseService $releases): Response
     {
-        $filter = trim((string) $this->request->get('filter', 'all'));
-        $filter = array_key_exists($filter, $releases->filters()) ? $filter : 'all';
+        $filter = trim((string) $this->request->get('filter', 'latest'));
+        $filter = array_key_exists($filter, $releases->filters()) ? $filter : 'latest';
 
         return $this->render('/releases', [
             'pageTitle' => '版本历程',

@@ -10,7 +10,6 @@ use app\service\AdminConfigurationAudit;
 use app\service\AdminShellService;
 use app\service\NewApiClient;
 use app\service\GenerationItemQueue;
-use app\service\VideoGenerationQueue;
 use app\service\GenerationJobView;
 use app\service\PlanService;
 use app\service\SystemSettings;
@@ -49,7 +48,7 @@ final class Admin extends BaseController
         $admin = $this->admin();
         $rows = $audit->rows();
         $configurationSummary = $audit->summary($rows);
-        return $this->render('admin/configuration_audit', compact('admin', 'rows', 'configurationSummary') + ['pageTitle' => '配置审计']);
+        return $this->render('admin/configuration_audit', compact('admin', 'rows', 'configurationSummary') + ['pageTitle' => '配置状态']);
     }
 
     public function dashboard(WorkerMonitor $workerMonitor): Response
@@ -72,8 +71,7 @@ final class Admin extends BaseController
         ];
         $operations = [
             'queuedItems' => (int) Db::name('generation_job_items')->whereIn('status', ['queued', 'pending_gateway'])->count(),
-            'processingItems' => (int) Db::name('generation_job_items')->whereIn('status', ['processing', 'workflow_processing', 'manual_review'])->count(),
-            'visionBacklog' => (int) Db::name('vision_tasks')->whereIn('status', ['queued', 'retrying', 'running'])->count(),
+            'processingItems' => (int) Db::name('generation_job_items')->where('status', 'processing')->count(),
             'failedJobs24' => $failedJobs24,
             'completedJobs24' => $completedJobs24,
             'failureRate24' => $finishedJobs24 > 0 ? round($failedJobs24 * 100 / $finishedJobs24, 1) : 0.0,
@@ -277,7 +275,7 @@ final class Admin extends BaseController
             ->leftJoin('merchants m', 'm.id = j.merchant_id')
             ->leftJoin('skus s', 's.id = j.sku_id')
             ->leftJoin('free_generation_jobs f', 'f.job_id = j.id')
-            ->field('j.*,m.name as merchant_name,s.name as sku_name,f.prompt_template_name as free_template_name,f.prompt_template_code as free_template_code,f.subject_text as free_subject_text,f.user_addition as free_user_addition,f.reference_count as free_reference_count,f.reference_fingerprints_json as free_reference_fingerprints_json');
+            ->field('j.*,m.name as merchant_name,s.name as sku_name,f.prompt as free_prompt,f.reference_count as free_reference_count');
         if ($attention) {
             $attentionJobs->applyAttention($query, $period !== '' ? $period : '24h');
         } elseif ($queue) {
@@ -287,7 +285,7 @@ final class Admin extends BaseController
         }
         if (in_array($resultStatus, ['available', 'partial', 'missing'], true)) {
             $activeResultCount = "(SELECT COUNT(*) FROM assets ar WHERE ar.job_id = j.id AND ar.status = 'active' AND ar.file_url <> '')";
-            $expectedResultCount = "(CASE WHEN j.output_kind = 'video' THEN 1 WHEN j.progress_total > 0 THEN j.progress_total ELSE 1 END)";
+            $expectedResultCount = "(CASE WHEN j.progress_total > 0 THEN j.progress_total ELSE 1 END)";
             if ($resultStatus === 'available') {
                 $query->whereRaw($activeResultCount . ' >= ' . $expectedResultCount);
             } elseif ($resultStatus === 'partial') {
@@ -312,56 +310,41 @@ final class Admin extends BaseController
         $page = min($page, $totalPages);
         $direction = $sort === 'oldest' ? 'asc' : 'desc';
         $jobs = $jobView->enrich($query->order('j.id', $direction)->page($page, $perPage)->select()->toArray());
-        $launchQuery = Db::name('vision_tasks')->alias('v')
-            ->leftJoin('merchants m', 'm.id = v.merchant_id')
-            ->leftJoin('skus s', 's.id = v.sku_id')
-            ->where('v.task_type', 'product_launch')
-            ->field('v.*,m.name as merchant_name,s.name as sku_name');
-        if ($merchantId > 0) { $launchQuery->where('v.merchant_id', $merchantId); }
-        if ($keyword !== '') { $launchQuery->whereLike('v.task_no|m.name|s.name|v.model', '%' . $keyword . '%'); }
-        if (in_array($status, ['queued', 'running', 'retrying', 'completed', 'failed'], true)) {
-            $launchQuery->where('v.status', $status);
-        }
-        if ($attention) { $launchQuery->where('v.status', 'failed'); }
-        if ($queue) { $launchQuery->whereIn('v.status', ['queued', 'running', 'retrying']); }
-        if ($periodHours > 0) { $launchQuery->where('v.created_at', '>=', date('Y-m-d H:i:s', time() - $periodHours * 3600)); }
-        $launchTasks = $launchQuery->order('v.id', $direction)->limit(80)->select()->toArray();
-        foreach ($launchTasks as &$launchTask) {
-            $launchTask['diagnostic'] = json_decode((string) ($launchTask['diagnostic_json'] ?? '{}'), true) ?: [];
-        }
-        unset($launchTask);
         $filteredMerchant = $merchantId > 0 ? Db::name('merchants')->where('id', $merchantId)->find() : null;
 
-        return $this->render('admin/jobs', compact('admin', 'jobs', 'launchTasks', 'status', 'resultStatus', 'merchantId', 'keyword', 'period', 'sort', 'page', 'perPage', 'total', 'totalPages', 'filteredMerchant', 'attention', 'queue') + ['pageTitle' => '生成任务']);
+        return $this->render('admin/jobs', compact('admin', 'jobs', 'status', 'resultStatus', 'merchantId', 'keyword', 'period', 'sort', 'page', 'perPage', 'total', 'totalPages', 'filteredMerchant', 'attention', 'queue') + ['pageTitle' => '生成任务']);
     }
 
-    public function retryVisionTask(int $id, \app\service\VisionTaskQueue $visionTasks): Response
+    public function reconcileVideo(int $id, GenerationItemQueue $itemQueue): Response
     {
         $admin = $this->admin();
-        $task = Db::name('vision_tasks')->where('id', $id)->where('task_type', 'product_launch')->find();
-        if (!$task) { return Web::redirect('/admin/jobs', '商品上新任务不存在。', 'error'); }
-        try {
-            $accepted = $visionTasks->retryProductLaunch($id, (int) $task['merchant_id']);
-        } catch (\Throwable $exception) {
-            return Web::redirect('/admin/jobs', localized_job_error($exception->getMessage()), 'error');
+        if (($admin['role'] ?? '') !== 'super_admin') {
+            return Web::redirect('/admin/jobs', '只有超级管理员可以核对视频任务。', 'error');
         }
-        if (!$accepted) { return Web::redirect('/admin/jobs', '该商品上新任务当前没有可重试节点。', 'error'); }
-        Audit::log('admin', (int) $admin['id'], 'vision_task.retry', 'vision_task', $id, $this->request->ip());
-        return Web::redirect('/admin/jobs', '商品上新失败节点已重新排队，已完成节点不会重复执行。');
+        $action = (string) $this->request->post('action', '');
+        $note = trim((string) $this->request->post('evidence_note', ''));
+        if (!in_array($action, ['resume', 'refund'], true)
+            || ($action === 'refund' && ($this->request->post('checked', '') !== '1' || $note === '' || mb_strlen($note) > 300))) {
+            return Web::redirect('/admin/jobs?status=manual_review', '退点前请核实上游任务及其结果，并填写核对依据。', 'error');
+        }
+        if (!$itemQueue->reconcileVideo($id, $action)) {
+            return Web::redirect('/admin/jobs?status=manual_review', '任务状态已变化，或缺少可用于查询的任务编号。', 'error');
+        }
+        Audit::log('admin', (int) $admin['id'], 'video_generation.reconciled', 'generation_job', $id, $this->request->ip(), [
+            'action' => $action, 'evidence_note' => $note,
+        ]);
+        return Web::redirect('/admin/jobs', $action === 'resume' ? '已恢复查询原任务。' : '本次视频任务已结束，暂扣点数已退回。');
     }
 
-    public function retryJob(int $id, NewApiClient $newApi, GenerationItemQueue $itemQueue, VideoGenerationQueue $videoQueue): Response
+    public function retryJob(int $id, NewApiClient $newApi, GenerationItemQueue $itemQueue): Response
     {
         $admin = $this->admin();
         $job = Db::name('generation_jobs')->where('id', $id)->find();
-        $expected = $job
-            ? ((string) ($job['output_kind'] ?? 'image') === 'video'
-                ? 1
-                : max((int) ($job['progress_total'] ?? 0), count(decode_json_list($job['asset_types'] ?? '[]'))))
-            : 0;
+        $expected = $job ? max((int) ($job['progress_total'] ?? 0), count(decode_json_list($job['asset_types'] ?? '[]'))) : 0;
         $available = $job ? (int) Db::name('assets')->where('job_id', $id)->where('status', 'active')->where('file_url', '<>', '')->count() : 0;
         $resultMissing = $job && in_array((string) $job['status'], ['completed', 'partial'], true) && $expected > $available;
-        if (!$job || (!in_array($job['status'], ['failed', 'partial', 'result_missing', 'pending_gateway'], true) && !$resultMissing)) {
+        if (!$job || (string) ($job['output_kind'] ?? 'image') !== 'image' || (string) ($job['platform'] ?? '') === 'canvas'
+            || (!in_array($job['status'], ['failed', 'partial', 'result_missing', 'pending_gateway'], true) && !$resultMissing)) {
             return Web::redirect('/admin/jobs', '该任务当前不可重试。', 'error');
         }
         $routeSnapshot = json_decode((string) ($job['route_snapshot_json'] ?? ''), true);
@@ -370,21 +353,10 @@ final class Admin extends BaseController
             (string) ($job['model'] ?: $newApi->defaultModel()),
             max(0, (int) ($routeSnapshot['resolvedModelId'] ?? $job['resolved_ai_model_id'] ?? 0)) ?: null,
             trim((string) ($routeSnapshot['resolvedGateway'] ?? '')) ?: null,
-            (string) ($job['output_kind'] ?? 'image') === 'image'
-                && in_array((string) ($routeSnapshot['capability'] ?? ''), [AiCapability::IMAGE_GENERATION, AiCapability::IMAGE_EDIT], true)
+            in_array((string) ($routeSnapshot['capability'] ?? ''), [AiCapability::IMAGE_GENERATION, AiCapability::IMAGE_EDIT], true)
                     ? (string) $routeSnapshot['capability']
                     : null
         );
-        if ((string) ($job['output_kind'] ?? 'image') === 'video') {
-            if (!$configured) {
-                return Web::redirect('/admin/jobs', '视频模型当前没有可用渠道，任务已保留。', 'error');
-            }
-            if (!$videoQueue->requeue($id)) {
-                return Web::redirect('/admin/jobs', '该视频任务当前不可重试。', 'error');
-            }
-            Audit::log('admin', (int) $admin['id'], 'video_generation.retry', 'generation_job', $id, $this->request->ip());
-            return Web::redirect('/admin/jobs', '视频任务已重新进入独立队列。');
-        }
         $hasItems = $itemQueue->hasItems($id);
         $reactivatedItems = 0;
         if ($hasItems) {
@@ -423,7 +395,6 @@ final class Admin extends BaseController
             'global' => max(1, min(10, (int) $settings->get('worker_global_concurrency'))),
             'merchant' => max(1, min(5, (int) $settings->get('worker_merchant_concurrency'))),
             'job' => max(1, min(5, (int) $settings->get('worker_job_concurrency'))),
-            'vision' => max(2, min(4, (int) $settings->get('worker_vision_concurrency'))),
         ];
         $workerPool = $workerMonitor->poolStatuses(10);
         $itemCounts = $itemQueue->counts();
@@ -434,21 +405,15 @@ final class Admin extends BaseController
     {
         $admin = $this->admin();
         $global = max(1, min(10, (int) $this->request->post('global_concurrency', 10)));
-        $vision = max(2, min(4, (int) $this->request->post('vision_concurrency', 3)));
-        $minimumGlobal = $vision + 3;
-        if ($global < $minimumGlobal) {
-            return Web::redirect('/admin/worker', "当前商品识别并发为 {$vision}，全局并发至少需要 {$minimumGlobal}，以保留 1 个普通任务槽和 2 个商品上新编排槽。", 'error');
-        }
         $merchant = max(1, min(5, $global, (int) $this->request->post('merchant_concurrency', 3)));
         $job = max(1, min(5, $merchant, (int) $this->request->post('job_concurrency', 3)));
         $settings->setMany([
             'worker_global_concurrency' => (string) $global,
             'worker_merchant_concurrency' => (string) $merchant,
             'worker_job_concurrency' => (string) $job,
-            'worker_vision_concurrency' => (string) $vision,
         ], (int) $admin['id']);
-        Audit::log('admin', (int) $admin['id'], 'worker.concurrency.update', 'system_settings', null, $this->request->ip(), compact('global', 'merchant', 'job', 'vision'));
-        return Web::redirect('/admin/worker', "并发设置已更新：全局 {$global}、商品识别 {$vision}、单商户 {$merchant}、单任务 {$job}。Worker 无需重启。");
+        Audit::log('admin', (int) $admin['id'], 'worker.concurrency.update', 'system_settings', null, $this->request->ip(), compact('global', 'merchant', 'job'));
+        return Web::redirect('/admin/worker', "并发设置已更新：全局 {$global}、单商户 {$merchant}、单任务 {$job}。Worker 无需重启。");
     }
 
     public function audit(): Response

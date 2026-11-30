@@ -120,7 +120,7 @@ try {
         $merchantId,
         $userId,
         $assetId,
-        'too_similar',
+        'requirement_missed',
         '生成结果几乎原样返回参考图，没有执行明确要求的背景变化。',
         '127.0.0.1'
     );
@@ -132,7 +132,7 @@ try {
             $merchantId,
             $userId,
             $assetId,
-            'too_similar',
+            'requirement_missed',
             '同一张结果重复提交质量申诉，应该被系统阻止。',
             '127.0.0.1'
         );
@@ -191,11 +191,8 @@ try {
         'Quality appeal event history is not append-only.'
     );
     assertQualityAppeal(
-        (int) Db::name('quality_improvement_items')
-            ->where('product_code', 'free_create')
-            ->where('issue_type', 'too_similar')
-            ->count() >= 1,
-        'Approved quality issue did not enter the improvement loop.'
+        (string) $secondReview['issue_type'] === 'requirement_missed',
+        'Approved appeal did not retain the merchant-reported delivery issue.'
     );
 
     echo "Quality appeal and per-item refund tests completed successfully.\n";

@@ -170,7 +170,7 @@ final class PlanService
             $price = (int) $quote['payableCredits'];
             $available = $this->availableCredits($merchantId, (int) $merchant['credit_balance']);
             if ($available < $price) {
-                throw new \RuntimeException("可用积分不足，当前可用 {$available} 点，购买该套餐需要 {$price} 点。");
+                throw new \RuntimeException("可用点数不足：当前可用 {$available} 点，购买该套餐需要 {$price} 点。");
             }
             $balance = (int) $merchant['credit_balance'] - $price;
             $durationDays = max(1, (int) $plan['duration_days']);
@@ -213,7 +213,7 @@ final class PlanService
                     'reference_type' => 'merchant_subscription',
                     'reference_id' => (string) $subscriptionId,
                     'note' => ($active ? '升级套餐：' : '购买套餐：') . $plan['name']
-                        . ((int) $quote['upgradeCredit'] > 0 ? '（原套餐抵扣 ' . (int) $quote['upgradeCredit'] . ' 积分）' : ''),
+                        . ((int) $quote['upgradeCredit'] > 0 ? '（原套餐抵扣 ' . (int) $quote['upgradeCredit'] . ' 点）' : ''),
                     'created_at' => $now,
                 ]);
             }

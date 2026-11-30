@@ -3,7 +3,6 @@ declare (strict_types = 1);
 
 namespace app;
 
-use app\service\MerchantWorkspaceService;
 use app\service\PlanService;
 use app\service\AdminShellService;
 use app\support\Web;
@@ -102,7 +101,6 @@ abstract class BaseController
     protected function render(string $template, array $data = []): Response
     {
         $merchantFailedJobCount = 0;
-        $workspaceRecentProjects = [];
         $workspacePlanName = '基础方案';
         $merchantId = (int) Session::get('merchant_id');
         $currentPath = '/' . ltrim($this->request->pathinfo(), '/');
@@ -118,7 +116,6 @@ abstract class BaseController
             }
             if (str_starts_with($currentPath, '/workspace')) {
                 try {
-                    $workspaceRecentProjects = $this->app->make(MerchantWorkspaceService::class)->sidebarProjects($merchantId);
                     $subscription = $this->app->make(PlanService::class)->currentSubscription($merchantId);
                     $workspacePlanName = trim((string) ($subscription['plan_name'] ?? '')) ?: '基础方案';
                 } catch (Throwable) {
@@ -132,7 +129,6 @@ abstract class BaseController
             'flashError' => Session::get('error'),
             'currentPath' => $currentPath,
             'merchantFailedJobCount' => $merchantFailedJobCount,
-            'workspaceRecentProjects' => $workspaceRecentProjects,
             'workspacePlanName' => $workspacePlanName,
             'workspaceProjectTitle' => trim((string) ($data['workspaceProjectTitle'] ?? $data['pageTitle'] ?? '创作工作台')),
             'workspaceSaveState' => trim((string) ($data['workspaceSaveState'] ?? '已自动保存')),

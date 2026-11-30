@@ -65,12 +65,6 @@ final class AiModelCatalogService
             $test['result'] = is_array($decoded) ? $decoded : [];
         }
         unset($test);
-        $model['compatibilities'] = Db::name('ai_business_compatibilities')
-            ->where('ai_model_id', $id)
-            ->order('product_code', 'asc')
-            ->order('capability_code', 'asc')
-            ->select()
-            ->toArray();
         $model['prices'] = Db::name('ai_model_prices')
             ->where('ai_model_id', $id)
             ->order('capability_code', 'asc')
@@ -168,6 +162,22 @@ final class AiModelCatalogService
             'passed_count' => count($passed),
             'confirmed_count' => count($confirmed),
         ];
+        $hasFailedCapability = count(array_filter(
+            $model['capability_relations'],
+            static fn (array $relation): bool => (string) ($relation['test_status'] ?? '') === 'failed'
+        )) > 0;
+        $needsAttention = !$model['source_visible']
+            || (string) ($model['health_status'] ?? '') === 'unavailable'
+            || trim((string) ($model['last_error'] ?? '')) !== ''
+            || $hasFailedCapability;
+        $model['verification_status'] = $needsAttention
+            ? 'needs_attention'
+            : (!empty($model['output_test']['passed']) ? 'historical_pass' : 'pending');
+        $model['verification_label'] = match ($model['verification_status']) {
+            'needs_attention' => '需要处理',
+            'historical_pass' => '历史验证通过',
+            default => '待验证',
+        };
         $model['assigned_uses'] = $this->assignedUses((int) $model['id']);
         return $model;
     }
@@ -189,14 +199,14 @@ final class AiModelCatalogService
 
     private function poolStatus(array $model): string
     {
-        if ((array) ($model['assigned_uses'] ?? []) !== []) {
-            return 'assigned';
-        }
         $relations = (array) ($model['capability_relations'] ?? []);
         if (count(array_filter($relations, static fn (array $relation): bool =>
             (string) ($relation['test_status'] ?? '') === 'failed'
         )) > 0) {
             return 'failed';
+        }
+        if ((array) ($model['assigned_uses'] ?? []) !== []) {
+            return 'assigned';
         }
         if (count(array_filter($relations, static fn (array $relation): bool =>
             (string) ($relation['test_status'] ?? '') === 'pending'

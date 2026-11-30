@@ -17,18 +17,18 @@ final class AdminShellService
                 ['label' => '生成任务', 'icon' => 'list-checks', 'href' => '/admin/jobs'],
             ]],
             ['label' => '业务', 'items' => [
+                ['label' => '抖店经营', 'icon' => 'store', 'href' => '/admin/commerce'],
                 ['label' => '商户', 'icon' => 'building-2', 'href' => '/admin/merchants'],
                 ['label' => '用户反馈', 'icon' => 'messages-square', 'href' => '/admin/feedback'],
                 ['label' => '运营设置', 'icon' => 'megaphone', 'href' => '/admin/operations'],
             ]],
             ['label' => 'AI 创作', 'items' => [
                 ['label' => '模型与价格', 'icon' => 'route', 'href' => '/admin/ai-settings', 'match_paths' => [
-                    '/admin/ai-settings', '/admin/ai-capabilities', '/admin/ai-models', '/admin/ai-assignments', '/admin/ai-compatibility',
+                    '/admin/ai-settings', '/admin/ai-models',
                 ]],
                 ['label' => '提示词管理', 'icon' => 'wand-sparkles', 'href' => '/admin/prompts', 'match_paths' => [
-                    '/admin/prompts', '/admin/creative-functions',
+                    '/admin/prompts',
                 ]],
-                ['label' => '质量问题', 'icon' => 'shield-alert', 'href' => '/admin/quality-appeals'],
             ]],
             ['label' => '财务', 'items' => [
                 ['label' => '套餐与权益', 'icon' => 'layers-3', 'href' => '/admin/plans'],
@@ -41,7 +41,7 @@ final class AdminShellService
                 ['label' => '素材存储', 'icon' => 'hard-drive-upload', 'href' => '/admin/storage'],
                 ['label' => '邮件服务', 'icon' => 'mail', 'href' => '/admin/email'],
                 ['label' => '运行组件', 'icon' => 'activity', 'href' => '/admin/worker', 'expert' => true],
-                ['label' => '配置审计', 'icon' => 'sliders-horizontal', 'href' => '/admin/configuration-audit', 'expert' => true],
+                ['label' => '配置状态', 'icon' => 'sliders-horizontal', 'href' => '/admin/configuration-audit', 'expert' => true],
                 ['label' => '审计日志', 'icon' => 'scroll-text', 'href' => '/admin/audit', 'expert' => true],
             ]],
         ];
@@ -66,17 +66,13 @@ final class AdminShellService
     {
         $domain = match (true) {
             str_starts_with($currentPath, '/admin/merchants'),
+            str_starts_with($currentPath, '/admin/commerce'),
             str_starts_with($currentPath, '/admin/jobs'),
-            str_starts_with($currentPath, '/admin/quality-appeals'),
             str_starts_with($currentPath, '/admin/feedback'),
             str_starts_with($currentPath, '/admin/operations') => '业务运营',
-            str_starts_with($currentPath, '/admin/ai-capabilities'),
             str_starts_with($currentPath, '/admin/ai-models'),
-            str_starts_with($currentPath, '/admin/ai-assignments'),
-            str_starts_with($currentPath, '/admin/ai-compatibility'),
             str_starts_with($currentPath, '/admin/ai-settings'),
-            str_starts_with($currentPath, '/admin/prompts'),
-            str_starts_with($currentPath, '/admin/creative-functions') => 'AI 创作',
+            str_starts_with($currentPath, '/admin/prompts') => 'AI 创作',
             str_starts_with($currentPath, '/admin/plans'),
             str_starts_with($currentPath, '/admin/pricing'),
             str_starts_with($currentPath, '/admin/cards') => '财务',
@@ -103,16 +99,7 @@ final class AdminShellService
         $since = date('Y-m-d H:i:s', time() - 86400);
         $jobs = new AdminJobAttentionService();
         try {
-            $qualityAppeals = (int) Db::name('generation_quality_appeals')
-                ->whereIn('status', ['pending', 'reviewing', 'need_info'])
-                ->count();
             $items = [
-                [
-                    'label' => '质量申诉',
-                    'count' => $qualityAppeals,
-                    'href' => '/admin/quality-appeals',
-                    'detail' => '等待人工查看、补充信息或处理',
-                ],
                 [
                     'label' => '需处理任务',
                     'count' => $jobs->attentionCount('24h'),

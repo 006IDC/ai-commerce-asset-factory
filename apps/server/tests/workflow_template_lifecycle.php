@@ -53,7 +53,6 @@ try {
 
     $compiled = $templates->compileForTest((int) $template['id'], [
         'prompt' => '保持商品一致，更换为干净摄影棚背景。',
-        'negative_prompt' => '',
         'reference_images_json' => '["asset-factory/test/reference.png"]',
         'mask_image' => '',
         'model' => 'gpt-image-2',

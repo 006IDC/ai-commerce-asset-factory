@@ -4,9 +4,6 @@ declare(strict_types=1);
 
 namespace app\support;
 
-use app\service\CreativeProductService;
-use app\service\MediaWorkflowTemplateService;
-use app\service\PromptTemplateService;
 use app\service\SchemaUpgrade;
 use PDO;
 use RuntimeException;
@@ -25,16 +22,21 @@ final class Installer
         if (is_file($this->lockPath())) {
             return true;
         }
-        if (!is_file($this->envPath())) {
+        $isolatedTestEnvironment = getenv('PHP_ENV_NAME') === 'testing'
+            && getenv('PHP_DB_DRIVER') === 'sqlite'
+            && trim((string) getenv('PHP_DB_DATABASE')) !== '';
+        if (!is_file($this->envPath()) && !$isolatedTestEnvironment) {
             return false;
         }
 
         try {
             if ((int) Db::name('admin_users')->count() > 0) {
-                try {
-                    $this->writeLock(['detected_existing_installation' => true]);
-                } catch (Throwable) {
-                    // Existing administrator data is authoritative even if the lock cannot be refreshed.
+                if (!$isolatedTestEnvironment) {
+                    try {
+                        $this->writeLock(['detected_existing_installation' => true]);
+                    } catch (Throwable) {
+                        // Existing administrator data is authoritative even if the lock cannot be refreshed.
+                    }
                 }
                 return true;
             }
@@ -178,12 +180,6 @@ final class Installer
     public function initializeApplication(): array
     {
         $changes = $this->app->make(SchemaUpgrade::class)->run();
-        $this->app->make(PromptTemplateService::class)->ensureBuiltIns();
-        if ($this->app->make(MediaWorkflowTemplateService::class)->ensureBuiltIns() > 0) {
-            $changes[] = 'media_workflow_templates.built_ins';
-        }
-        array_push($changes, ...$this->app->make(CreativeProductService::class)->ensureSeeded());
-
         return array_values(array_unique($changes));
     }
 
@@ -286,16 +282,18 @@ final class Installer
             '',
             'DEFAULT_IMAGE_MODEL = gpt-image-2',
             'DEFAULT_IMAGE_EDIT_MODE = auto',
-            'DEEPSEEK_TEXT_MODEL = deepseek-v4-flash',
-            'ZHIPU_VISION_MODEL = glm-4.6v',
-            'DEFAULT_VISION_MODEL = glm-4.6v',
+            'DEFAULT_VISION_MODEL = glm-4.6v-flash',
             'AI_ROUTING_MODE = capability',
-            'AI_EXECUTION_MODE = native',
-            'AI_NATIVE_CAPABILITIES = ["safety_text","safety_vision","product_vision","content_planner"]',
-            'AI_ROUTING_GRAY_MERCHANT_IDS = []',
             'IMAGE_GENERATION_CREDITS = 8',
-            'CANVAS_EDIT_CREDITS = 8',
-            'PRODUCT_RECOGNITION_CREDITS = 0',
+            'COMMERCE_LISTING_COPY_MODEL =',
+            '',
+            'DOUYIN_APPLICATION_TYPE =',
+            'DOUYIN_TOOL_APPLICATION_VERIFIED = false',
+            'DOUYIN_APP_KEY =',
+            'DOUYIN_APP_SECRET =',
+            'DOUYIN_REDIRECT_URI =',
+            'DOUYIN_AUTHORIZATION_ENTRY_URL =',
+            'DOUYIN_PLATFORM_WRITES_ENABLED = false',
             'GEETEST_CAPTCHA_ID =',
             'GEETEST_PRIVATE_KEY =',
             'CONTENT_SAFETY_ENABLED = 1',
@@ -304,7 +302,6 @@ final class Installer
             'CONTENT_SAFETY_MODEL = deepseek-v4-flash',
             'CONTENT_SAFETY_FALLBACK_MODEL = deepseek-v4-pro',
             'CONTENT_SAFETY_PENALTY_CREDITS = 5',
-            'COMFYUI_ENABLED = 0',
             '',
             'STORAGE_DRIVER = local',
             'STORAGE_ENDPOINT =',

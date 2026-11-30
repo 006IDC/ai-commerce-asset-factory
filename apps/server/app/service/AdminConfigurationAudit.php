@@ -6,18 +6,31 @@ namespace app\service;
 
 final class AdminConfigurationAudit
 {
+    public function __construct(private readonly SystemSettings $settings)
+    {
+    }
+
     public function rows(): array
     {
         $rows = [];
         foreach (SystemSettings::definitions() as $key => $definition) {
             $classification = $this->classification($key);
+            $isSecret = !empty($definition['secret']);
+            $effectiveValue = $this->settings->get($key);
+            $hasDatabaseValue = $this->settings->hasDatabaseValue($key);
+            $hasEnvironmentValue = !$hasDatabaseValue && env((string) $definition['env'], null) !== null;
             $rows[] = [
                 'key' => $key,
                 'reader' => $this->reader($key),
-                'default' => !empty($definition['secret']) ? '••••••' : (string) $definition['default'],
+                'default' => $isSecret ? '••••••' : (string) $definition['default'],
+                'current_value' => $isSecret
+                    ? ($effectiveValue === '' ? '未配置' : '已配置（已隐藏）')
+                    : $effectiveValue,
+                'source' => $hasDatabaseValue ? '数据库' : ($hasEnvironmentValue ? '环境变量' : '系统初始值'),
                 'required' => $this->required($key),
+                'missing' => $this->required($key) && trim($effectiveValue) === '',
                 'change_frequency' => $this->frequency($classification),
-                'risk' => $this->risk($key, (bool) $definition['secret']),
+                'risk' => $this->risk($key, $isSecret),
                 'classification' => $classification,
             ];
         }
@@ -27,19 +40,22 @@ final class AdminConfigurationAudit
 
     public function summary(array $rows): array
     {
-        $summary = ['自动' => 0, '向导' => 0, '专家' => 0, '废弃' => 0];
+        $summary = ['自动管理' => 0, '需要确认' => 0, '高级设置' => 0, '待清理' => 0];
         foreach ($rows as $row) {
-            $summary[$row['classification']] = ($summary[$row['classification']] ?? 0) + 1;
+            $label = match ($row['classification']) {
+                '向导' => '需要确认',
+                '专家' => '高级设置',
+                '待清理' => '待清理',
+                default => '自动管理',
+            };
+            $summary[$label] = ($summary[$label] ?? 0) + 1;
         }
         return $summary;
     }
 
     private function classification(string $key): string
     {
-        if (in_array($key, ['deepseek_text_model', 'zhipu_vision_model', 'default_vision_model', 'ai_routing_gray_merchant_ids'], true)) {
-            return '废弃';
-        }
-        if (str_starts_with($key, 'worker_') || str_starts_with($key, 'comfyui_') || in_array($key, ['ai_routing_mode', 'ai_execution_mode', 'ai_native_capabilities', 'content_safety_terms'], true)) {
+        if (str_starts_with($key, 'worker_') || in_array($key, ['ai_routing_mode', 'content_safety_terms'], true)) {
             return '专家';
         }
         if (str_starts_with($key, 'storage_') || str_starts_with($key, 'smtp_') || str_starts_with($key, 'geetest_') || str_ends_with($key, '_credits')) {
@@ -51,12 +67,10 @@ final class AdminConfigurationAudit
     private function reader(string $key): string
     {
         return match (true) {
-            str_starts_with($key, 'comfyui_') => 'MediaWorkflowEngine / ComfyUiClient',
-            str_starts_with($key, 'worker_'), str_starts_with($key, 'video_worker_') => '任务 Worker',
+            str_starts_with($key, 'worker_') => '图片任务 Worker',
             str_starts_with($key, 'storage_') => 'AssetStorage',
             str_starts_with($key, 'smtp_') => '邮件服务',
             str_starts_with($key, 'content_safety_') => 'ContentSafetyService',
-            str_starts_with($key, 'tavily_') => 'MarketResearchService',
             str_starts_with($key, 'geetest_') => '登录与注册验证',
             str_contains($key, 'credits') => 'PricingService / PlanService',
             str_contains($key, 'model'), str_starts_with($key, 'ai_') => 'AI 路由与模型目录',
@@ -74,7 +88,7 @@ final class AdminConfigurationAudit
         return match ($classification) {
             '向导' => '初始化或供应商变更',
             '专家' => '故障处理或容量调整',
-            '废弃' => '不再修改',
+            '待清理' => '不再修改',
             default => '系统自动维护',
         };
     }

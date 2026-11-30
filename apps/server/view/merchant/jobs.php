@@ -1,215 +1,117 @@
 <?php require __DIR__ . '/../partials/merchant_header.php'; ?>
 <?php
-$groups = [];
-foreach ($jobs as $job) {
-    $key = trim((string) ($job['bundle_no'] ?? '')) !== '' ? 'bundle:' . $job['bundle_no'] : 'job:' . $job['id'];
-    $groups[$key] ??= ['bundleNo' => (string) ($job['bundle_no'] ?? ''), 'jobs' => []];
-    $groups[$key]['jobs'][] = $job;
-}
-$pageUrl = static function (int $targetPage) use ($skuId, $status, $keyword, $type, $period): string {
+$pageUrl = static function (int $targetPage) use ($status, $type, $period): string {
     $query = array_filter([
-        'sku_id' => $skuId ?: null,
         'status' => $status ?: null,
-        'q' => $keyword ?: null,
         'type' => $type ?: null,
         'period' => $period ?: null,
         'page' => $targetPage > 1 ? $targetPage : null,
     ], static fn (mixed $value): bool => $value !== null && $value !== '');
     return '/workspace/jobs' . ($query ? '?' . http_build_query($query) : '');
 };
+$hasFilters = $status !== '' || $type !== '' || $period !== '';
+$filterCount = ($type !== '' ? 1 : 0) + ($period !== '' ? 1 : 0);
 ?>
-<div class="page-actions">
-    <div><h2>任务中心</h2><p><?php if ($filteredSku): ?><?= escape_html($filteredSku['name']) ?> · <?php endif; ?>查看生成进度、实际点数和结果去向</p></div>
-    <a class="button primary" href="<?= $filteredSku ? '/workspace/generate?sku_id=' . (int) $filteredSku['id'] : '/workspace/generate' ?>"><i data-lucide="plus"></i><span>创建新任务</span></a>
-</div>
+
+<section class="task-page-intro" aria-label="页面说明">
+    <p>查看图片、视频和创作进度。</p>
+    <div class="task-create-actions"><a class="button" href="/workspace/free-create">自由创作</a><a class="button" href="/workspace/video">新建视频</a><a class="button primary" href="/workspace/generate" aria-label="新建商品套图"><i data-lucide="plus"></i><span>新建套图</span></a></div>
+</section>
 
 <nav class="task-center-tabs" aria-label="任务状态">
     <?php foreach ([
-        '' => ['全部', array_sum($statusCounts)],
-        'running' => ['进行中', $statusCounts['running']],
-        'queued' => ['等待中', $statusCounts['queued']],
-        'partial' => ['部分完成', $statusCounts['partial']],
-        'failed' => ['失败', $statusCounts['failed']],
+        '' => ['全部', $statusCounts['all']],
+        'processing' => ['处理中', $statusCounts['processing']],
         'completed' => ['已完成', $statusCounts['completed']],
-        'cancelled' => ['已取消', $statusCounts['cancelled']],
+        'attention' => ['需处理', $statusCounts['attention']],
     ] as $value => [$label, $count]): ?>
-        <a class="<?= $status === $value ? 'active' : '' ?>" href="/workspace/jobs<?= $value !== '' ? '?status=' . escape_html($value) : '' ?>"><?= escape_html($label) ?><b><?= (int) $count ?></b></a>
+        <?php $query = array_filter(['status' => $value ?: null, 'type' => $type ?: null, 'period' => $period ?: null]); ?>
+        <a class="<?= $status === $value ? 'active' : '' ?>" href="/workspace/jobs<?= $query ? '?' . escape_html(http_build_query($query)) : '' ?>"><span><?= escape_html($label) ?></span><b><?= (int) $count ?></b></a>
     <?php endforeach; ?>
 </nav>
 
-<form class="task-center-filters" method="get" action="/workspace/jobs">
-    <?php if ($status !== ''): ?><input type="hidden" name="status" value="<?= escape_html($status) ?>"><?php endif; ?>
-    <label><span>搜索任务或商品</span><input class="input" type="search" name="q" value="<?= escape_html($keyword) ?>" placeholder="商品名称、SKU 或任务编号"></label>
-    <label><span>商品</span><select class="input" name="sku_id"><option value="">全部商品</option><?php foreach ($skuOptions as $sku): ?><option value="<?= (int) $sku['id'] ?>" <?= $skuId === (int) $sku['id'] ? 'selected' : '' ?>><?= escape_html($sku['name'] . ' · ' . $sku['sku_code']) ?></option><?php endforeach; ?></select></label>
-    <label><span>创作类型</span><select class="input" name="type"><option value="">全部类型</option><?php foreach (['bundle' => '整套上架', 'product' => '商品图片', 'video' => '商品视频', 'detail' => '详情页', 'free' => '自由创作', 'canvas' => '画布编辑'] as $value => $label): ?><option value="<?= $value ?>" <?= $type === $value ? 'selected' : '' ?>><?= $label ?></option><?php endforeach; ?></select></label>
-    <label><span>创建时间</span><select class="input" name="period"><option value="">全部时间</option><option value="today" <?= $period === 'today' ? 'selected' : '' ?>>今天</option><option value="7d" <?= $period === '7d' ? 'selected' : '' ?>>最近 7 天</option><option value="30d" <?= $period === '30d' ? 'selected' : '' ?>>最近 30 天</option></select></label>
-    <div class="button-row"><button class="button primary" type="submit"><i data-lucide="search"></i><span>筛选</span></button><?php if ($skuId || $keyword !== '' || $type !== '' || $period !== ''): ?><a class="button" href="<?= $status !== '' ? '/workspace/jobs?status=' . escape_html($status) : '/workspace/jobs' ?>">重置</a><?php endif; ?></div>
-</form>
+<details class="task-filter-drawer" data-task-filter-drawer open>
+    <summary><span><i data-lucide="sliders-horizontal"></i>筛选<?= $filterCount > 0 ? '（' . $filterCount . '）' : '' ?></span><i data-lucide="chevron-down"></i></summary>
+    <form class="task-center-filters" method="get" action="/workspace/jobs">
+        <?php if ($status !== ''): ?><input type="hidden" name="status" value="<?= escape_html($status) ?>"><?php endif; ?>
+        <label><span>创作类型</span><select class="input" name="type" data-web-select data-web-select-label="创作类型"><option value="">全部类型</option><option value="suite" <?= $type === 'suite' ? 'selected' : '' ?>>商品套图</option><option value="free" <?= $type === 'free' ? 'selected' : '' ?>>自由创作</option><option value="video" <?= $type === 'video' ? 'selected' : '' ?>>视频创作</option><option value="legacy" <?= $type === 'legacy' ? 'selected' : '' ?>>历史结果</option></select></label>
+        <label><span>创建时间</span><select class="input" name="period" data-web-select data-web-select-label="创建时间"><option value="">全部时间</option><option value="today" <?= $period === 'today' ? 'selected' : '' ?>>今天</option><option value="7d" <?= $period === '7d' ? 'selected' : '' ?>>最近 7 天</option><option value="30d" <?= $period === '30d' ? 'selected' : '' ?>>最近 30 天</option></select></label>
+        <div class="task-filter-actions"><button class="button" type="submit"><i data-lucide="filter"></i><span>应用筛选</span></button><?php if ($hasFilters): ?><a class="button quiet" href="/workspace/jobs">重置</a><?php endif; ?></div>
+    </form>
+</details>
 
-<?php if (!$groups): ?>
-    <section class="panel"><div class="empty-state"><i data-lucide="list-checks"></i><strong>没有符合条件的任务</strong><span>调整筛选条件，或开始一个新的商品创作。</span><a class="button primary" href="/workspace/generate">开始商品上新</a></div></section>
+<?php if (!$jobs): ?>
+    <section class="task-empty-card"><div class="empty-state compact"><i data-lucide="history"></i><strong><?= $hasFilters ? '没有符合条件的记录' : '还没有生成记录' ?></strong><span><?= $hasFilters ? '调整或重置筛选条件后再试。' : '创建商品套图或自由创作后，结果会出现在这里。' ?></span></div></section>
 <?php else: ?>
-    <section class="task-group-list" aria-label="任务列表">
-        <?php foreach ($groups as $group):
-            $groupJobs = $group['jobs'];
-            $isBundle = $group['bundleNo'] !== '';
-            $first = $groupJobs[0];
-            $groupTotal = 0;
-            $groupCurrent = 0;
-            $groupCredits = 0;
-            $hasRunning = false;
-            $hasWaiting = false;
-            $hasFailed = false;
-            $hasPartial = false;
-            $allCompleted = true;
-            foreach ($groupJobs as $row) {
-                $rowTotal = max(1, (int) ($row['expected_result_count'] ?? 0));
-                $groupTotal += $rowTotal;
-                $groupCurrent += min($rowTotal, max(0, (int) ($row['available_result_count'] ?? 0)));
-                $groupCredits += max(0, (int) ($row['actual_credits'] ?? 0));
-                $hasRunning = $hasRunning || $row['status'] === 'running';
-                $hasWaiting = $hasWaiting || in_array($row['status'], ['queued', 'pending_gateway'], true);
-                $hasFailed = $hasFailed || $row['status'] === 'failed' || (string) ($row['result_status'] ?? '') === 'missing';
-                $hasPartial = $hasPartial || $row['status'] === 'partial' || (string) ($row['result_status'] ?? '') === 'partial';
-                $allCompleted = $allCompleted && $row['status'] === 'completed' && (string) ($row['result_status'] ?? '') === 'available';
-            }
-            $groupStatus = $hasRunning ? 'running' : ($hasWaiting ? 'queued' : (($hasPartial || ($hasFailed && $groupCurrent > 0)) ? 'partial' : ($hasFailed ? 'failed' : ($allCompleted ? 'completed' : (string) $first['status']))));
-            $groupPercent = $groupTotal > 0 ? (int) floor($groupCurrent * 100 / $groupTotal) : 0;
-            $groupTitle = $isBundle ? '整套上架素材' : (string) ($first['sku_name'] ?: ($first['detail_project_name'] ?: ($first['platform'] === 'free' ? '自由创作' : '商品创作')));
-            $isVideoGroup = (string) ($first['output_kind'] ?? 'image') === 'video';
-            $groupDisplayPercent = $isVideoGroup
-                ? max(0, min(100, (int) ($first['progress_current'] ?? 0)))
-                : $groupPercent;
-            $groupType = $isBundle ? '主图与详情页 · ' . count($groupJobs) . ' 个子任务' : asset_type_list_label($first['asset_types']);
-            $open = in_array($groupStatus, ['running', 'queued', 'failed', 'partial'], true);
-        ?>
-        <details class="task-group task-group-<?= escape_html($groupStatus) ?>" <?= $open ? 'open' : '' ?>>
-            <summary>
-                <span class="task-group-copy"><strong><?= escape_html($groupTitle) ?></strong><small><?= escape_html($groupType) ?> · <?= escape_html((string) $first['created_at']) ?></small></span>
-                <span class="task-group-status"><span class="badge <?= escape_html($groupStatus) ?>"><?= escape_html(job_status_label($groupStatus)) ?></span></span>
-                <span class="task-group-result">
-                    <?php if (in_array($groupStatus, ['running', 'queued'], true)): ?>
-                        <span><b><?= $isVideoGroup ? escape_html((string) ($first['progress_message'] ?: '视频正在后台处理')) : $groupCurrent . '/' . $groupTotal . ' 张' ?></b><small><?= $groupDisplayPercent ?>%</small></span>
-                        <span class="job-progress-track <?= $groupStatus === 'running' ? 'is-active' : '' ?>"><i style="width: <?= $groupDisplayPercent ?>%"></i></span>
-                    <?php elseif ($groupStatus === 'completed'): ?>
-                        <strong><?= $isVideoGroup ? '视频已保存到素材库' : $groupCurrent . ' 张已保存到素材库' ?></strong>
-                    <?php elseif ($groupStatus === 'partial'): ?>
-                        <strong><?= $groupCurrent ?>/<?= $groupTotal ?> 张可用</strong><small>可补齐未完成图片</small>
-                    <?php elseif ($groupStatus === 'failed'): ?>
-                        <strong>需要处理</strong><small>未产出可用结果</small>
-                    <?php else: ?>
-                        <strong><?= escape_html(job_status_label($groupStatus)) ?></strong>
-                    <?php endif; ?>
-                </span>
-                <span class="task-group-cost"><strong><?= number_format($groupCredits) ?> 点</strong><i data-lucide="chevron-down"></i></span>
-            </summary>
+    <section class="task-record-list" aria-label="生成记录列表">
+    <?php foreach ($jobs as $job):
+        $isFree = (string) ($job['platform'] ?? '') === 'free';
+        $isVideo = !empty($job['is_video_creation']);
+        $unit = $isVideo ? '个' : '张';
+        $isLegacy = empty($job['is_active_vertical_job']);
+        $available = (int) ($job['available_result_count'] ?? 0);
+        $expected = max(1, (int) ($job['expected_result_count'] ?? 0));
+        $percent = (int) floor(min($available, $expected) * 100 / $expected);
+        $needsAttention = in_array((string) $job['status'], ['failed', 'partial', 'result_missing'], true) || (string) ($job['result_status'] ?? '') === 'missing';
+        $canRetry = !$isLegacy && !$isVideo && $needsAttention && (string) ($job['safety_status'] ?? '') !== 'blocked';
+        $assets = (array) ($job['result_assets'] ?? []);
+        $title = $isVideo ? '视频创作' : ($isLegacy ? '历史生成结果' : ($isFree ? '自由创作' : '商品套图'));
+        $subject = $isVideo ? mb_strimwidth((string) $job['task_brief'], 0, 130, '…')
+            : ($isFree ? (trim((string) ($job['free_prompt'] ?? '')) ?: '自由创作') : (trim((string) ($job['sku_name'] ?? '')) ?: '未命名商品'));
+    ?>
+        <article class="task-record-card" id="job-<?= (int) $job['id'] ?>" data-job-id="<?= (int) $job['id'] ?>" data-job-status-value="<?= escape_html((string) $job['status']) ?>">
+            <header class="task-record-summary">
+                <div><span class="task-record-type"><?= escape_html($title) ?></span><h2><?= escape_html($subject) ?></h2><p><?= escape_html((string) $job['created_at']) ?></p></div>
+                <span class="badge <?= escape_html((string) $job['status']) ?>"><?= escape_html(job_status_label((string) $job['status'])) ?></span>
+            </header>
 
-            <div class="task-group-body">
-                <?php foreach ($groupJobs as $job):
-                    $isVideo = (string) ($job['output_kind'] ?? 'image') === 'video';
-                    $progressTotal = max(1, (int) ($job['expected_result_count'] ?? 0));
-                    $progressCurrent = min($progressTotal, max(0, (int) ($job['available_result_count'] ?? 0)));
-                    $progressPercent = $isVideo
-                        ? max(0, min(100, (int) ($job['progress_current'] ?? 0)))
-                        : (int) floor($progressCurrent * 100 / $progressTotal);
-                    $resultStatus = (string) ($job['result_status'] ?? 'none');
-                    $needsAttention = in_array((string) $job['status'], ['failed', 'partial'], true) || $resultStatus === 'missing';
-                    $canRetry = $needsAttention && (string) ($job['safety_status'] ?? '') !== 'blocked';
-                    $canCancel = !empty($job['can_cancel']);
-                    $usesReference = (int) ($job['detail_page_project_id'] ?? 0) > 0 ? !empty($job['detail_source_image']) : ($job['platform'] === 'free'
-                        ? !empty($job['free_reference_image'])
-                        : (!empty($job['source_image_path']) && $imageEditEnabled));
-                    $sourceModeLabel = !$usesReference ? '文字生成' : ($job['platform'] === 'free' ? '临时参考图' : ((int) ($job['detail_page_project_id'] ?? 0) > 0 ? '详情页参考图' : '商品参考图'));
-                    if ((int) ($job['detail_page_project_id'] ?? 0) > 0) {
-                        $sourceUrl = '/workspace/detail-pages/' . (int) $job['detail_page_project_id'];
-                        $sourceLabel = '修改详情页方案';
-                    } elseif ($job['platform'] === 'free') {
-                        $sourceUrl = '/workspace/free-create';
-                        $sourceLabel = '修改创作内容';
-                    } elseif ($job['platform'] === 'canvas') {
-                        $sourceUrl = '/workspace/canvas' . ((int) ($job['canvas_source_asset_id'] ?? 0) > 0 ? '?asset_id=' . (int) $job['canvas_source_asset_id'] : '');
-                        $sourceLabel = '返回画布调整';
-                    } elseif ((int) ($job['sku_id'] ?? 0) > 0) {
-                        $sourceUrl = '/workspace/generate?' . ($isVideo ? 'mode=video&' : '') . 'sku_id=' . (int) $job['sku_id'];
-                        $sourceLabel = $isVideo ? '修改视频参数' : '修改生成参数';
-                    } else {
-                        $sourceUrl = '/workspace/generate';
-                        $sourceLabel = '返回商品上新';
-                    }
-                    $resultUrl = (int) ($job['sku_id'] ?? 0) > 0 ? '/workspace/assets?sku_id=' . (int) $job['sku_id'] : ($job['platform'] === 'free' ? '/workspace/assets?source=free' : '/workspace/assets');
-                    $failureMessage = trim((string) ($job['error_message'] ?? ''));
-                    if ($failureMessage === '' && $resultStatus === 'missing') {
-                        $failureMessage = '任务处理已结束，但没有找到可用的素材结果。';
-                    }
-                    $failure = $needsAttention ? job_failure_guidance($failureMessage, (int) $job['actual_credits'], (int) $job['estimated_credits']) : null;
-                    if ($failure && $progressCurrent > 0 && $progressCurrent < $progressTotal) {
-                        $missingCount = $progressTotal - $progressCurrent;
-                        $failure['what'] = "本次 {$progressCurrent}/{$progressTotal} 张已成功保存，另有 {$missingCount} 张因生成通道暂时不可用而未产出。";
-                        $failure['solution'] = '直接点击“补齐缺失图片”即可沿用原任务参数，只重试未完成部分，不需要重新创建商品。';
-                    }
-                ?>
-                <article class="task-record task-record-<?= escape_html((string) $job['status']) ?>" data-job-id="<?= (int) $job['id'] ?>" data-job-status-value="<?= escape_html((string) $job['status']) ?>">
-                    <div class="task-record-main">
-                        <span class="task-record-type"><?= escape_html(asset_type_list_label($job['asset_types'])) ?></span>
-                        <strong><?= escape_html((string) ($job['sku_name'] ?: ($job['detail_project_name'] ?: ($job['platform'] === 'free' ? '自由创作' : '未关联商品')))) ?></strong>
-                        <small><?= escape_html(platform_label($job['platform'])) ?> · <?= escape_html(generation_language_label($job['language'] ?? 'zh-CN')) ?> · <?= escape_html($sourceModeLabel) ?></small>
-                        <span class="task-record-model"><i data-lucide="shield-check"></i><span>系统已自动选择适合本次任务的生成服务</span></span>
-                    </div>
+            <?php if (in_array((string) $job['status'], ['queued', 'pending_gateway', 'running'], true)): ?>
+                <div class="task-record-progress"><div><span><?= escape_html((string) ($job['progress_message'] ?: '正在后台处理')) ?></span><b><?= $available ?>/<?= $expected ?></b></div><div class="job-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<?= $percent ?>"><span style="width:<?= $percent ?>%"></span></div></div>
+            <?php elseif ((string) $job['status'] === 'manual_review'): ?>
+                <div class="task-record-alert"><i data-lucide="circle-alert"></i><div><strong>结果待核对</strong><span>请稍后回来查看。</span></div></div>
+            <?php elseif ($isVideo && $needsAttention): ?>
+                <div class="task-record-alert"><i data-lucide="circle-alert"></i><div><strong>本次没有可用视频</strong><span><?= escape_html((string) ($job['error_message'] ?: '请回到视频创作再试。')) ?></span></div></div>
+            <?php elseif ($needsAttention): ?>
+                <div class="task-record-alert"><i data-lucide="circle-alert"></i><div><strong><?= $available > 0 ? "已产出 {$available}/{$expected} 张可用图片" : '本次没有产出可用图片' ?></strong><span><?= escape_html((string) ($job['error_message'] ?: '生成服务未能完整返回结果。')) ?></span></div></div>
+            <?php else: ?>
+                <p class="task-record-success"><i data-lucide="circle-check"></i><span><?= $available ?> <?= $unit ?>结果可下载</span></p>
+            <?php endif; ?>
 
-                    <div class="task-record-state">
-                        <?php if (in_array((string) $job['status'], ['queued', 'pending_gateway', 'running'], true)): ?>
-                            <div class="task-record-state-head"><span class="badge <?= escape_html((string) $job['status']) ?>"><?= escape_html(job_status_label($job['status'])) ?></span><b><?= $isVideo ? $progressPercent . '%' : $progressCurrent . '/' . $progressTotal . ' 张 · ' . $progressPercent . '%' ?></b></div>
-                            <div class="job-progress-track <?= $job['status'] === 'running' ? 'is-active' : '' ?>" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<?= $progressPercent ?>"><span style="width: <?= $progressPercent ?>%"></span></div>
-                            <small><?= escape_html((string) ($job['progress_message'] ?: '任务正在后台处理')) ?></small>
-                            <?php if (!$canCancel && (string) $job['status'] === 'running'): ?><small>生成已经开始，当前任务不能取消。</small><?php endif; ?>
-                        <?php elseif ($failure): ?>
-                            <div class="task-error-box">
-                                <strong><?= escape_html((string) $failure['what']) ?></strong>
-                                <span><b>是否扣费：</b><?= escape_html((string) $failure['billing']) ?></span>
-                                <span><b>如何解决：</b><?= escape_html((string) $failure['solution']) ?></span>
-                            </div>
-                            <?php if ($progressCurrent > 0): ?><small class="task-partial-result"><?= $progressCurrent ?>/<?= $progressTotal ?> 张已保存，可先查看已有素材。</small><?php endif; ?>
-                        <?php else: ?>
-                            <div class="task-complete-result"><i data-lucide="circle-check"></i><span><strong><?= $isVideo ? '视频已保存到素材库' : $progressCurrent . ' 张已保存到素材库' ?></strong><small><?= $isVideo ? '结果可直接播放、下载或继续归档' : '结果可继续编辑、下载或用于图片工具' ?></small></span></div>
-                            <?php if (!empty($job['result_preview_urls'])): ?><div class="task-result-previews"><?php foreach ($job['result_preview_urls'] as $previewUrl): ?><img src="<?= escape_html((string) $previewUrl) ?>" alt="已生成素材缩略图" loading="lazy"><?php endforeach; ?></div><?php endif; ?>
-                        <?php endif; ?>
+            <?php if ($assets): ?>
+            <div class="task-result-grid">
+                <?php foreach ($assets as $asset): ?>
+                <?php if (($asset['media_type'] ?? '') === 'video'): ?>
+                    <div class="task-video-result">
+                        <video controls playsinline preload="none" src="/workspace/assets/<?= (int) $asset['id'] ?>/video" aria-label="生成的视频"></video>
+                        <a class="task-result-caption" href="/workspace/assets/<?= (int) $asset['id'] ?>/download"><small>商品短视频</small><em><i data-lucide="download"></i>下载视频</em></a>
                     </div>
-
-                    <div class="task-record-side">
-                        <div class="task-credit-breakdown"><span>实际点数<strong><?= number_format((int) $job['actual_credits']) ?></strong></span><span>生成耗时<strong><?= escape_html((string) $job['duration_label']) ?></strong></span></div>
-                        <div class="task-record-primary">
-                            <?php if ($canRetry): ?>
-                                <form method="post" action="/workspace/jobs/<?= (int) $job['id'] ?>/retry" data-job-retry-form data-submit-loading data-loading-message="正在重新提交未完成图片..."><input type="hidden" name="_token" value="<?= escape_html($csrfToken) ?>"><button class="button small primary" type="submit"><i data-lucide="rotate-cw"></i><span><?= $progressCurrent > 0 ? '补齐缺失图片' : '重新生成' ?></span></button></form>
-                            <?php elseif ($progressCurrent > 0): ?>
-                                <a class="button small primary" href="<?= escape_html($resultUrl) ?>"><i data-lucide="images"></i><span>查看素材</span></a>
-                            <?php elseif ($canCancel): ?>
-                                <form method="post" action="/workspace/jobs/<?= (int) $job['id'] ?>/cancel" data-job-cancel-form data-confirm-message="确定取消这个任务吗？已完成图片会保留，未使用点数会退回。"><input type="hidden" name="_token" value="<?= escape_html($csrfToken) ?>"><button class="button small danger" type="submit"><i data-lucide="square"></i><span>取消任务</span></button></form>
-                            <?php else: ?>
-                                <a class="button small" href="<?= escape_html($sourceUrl) ?>"><i data-lucide="sliders-horizontal"></i><span><?= escape_html($sourceLabel) ?></span></a>
-                            <?php endif; ?>
-                        </div>
-                        <details class="task-record-more" data-dismiss-on-outside>
-                            <summary aria-label="更多任务操作"><i data-lucide="ellipsis"></i><span>更多</span></summary>
-                            <div>
-                                <?php if ($progressCurrent > 0 && $canRetry): ?><a href="<?= escape_html($resultUrl) ?>"><i data-lucide="images"></i><span>查看已有素材</span></a><?php endif; ?>
-                                <a href="<?= escape_html($sourceUrl) ?>"><i data-lucide="sliders-horizontal"></i><span><?= escape_html($sourceLabel) ?></span></a>
-                                <?php if ($canCancel && $progressCurrent > 0): ?><form method="post" action="/workspace/jobs/<?= (int) $job['id'] ?>/cancel" data-job-cancel-form data-confirm-message="确定取消这个任务吗？"><input type="hidden" name="_token" value="<?= escape_html($csrfToken) ?>"><button type="submit"><i data-lucide="square"></i><span>取消任务</span></button></form><?php endif; ?>
-                                <details class="task-record-tech"><summary>任务信息</summary><code><?= escape_html((string) $job['job_no']) ?></code><?php foreach ((array) ($job['generation_items'] ?? []) as $jobItem): ?><small>#<?= (int) ($jobItem['position'] ?? 0) ?> · <?= escape_html(asset_type_label((string) ($jobItem['asset_type'] ?? ''))) ?> · <?= escape_html(job_status_label((string) ($jobItem['status'] ?? 'queued'))) ?></small><?php endforeach; ?></details>
-                            </div>
-                        </details>
-                    </div>
-                </article>
+                    <?php continue; ?>
+                <?php endif; ?>
+                <a href="/workspace/assets/<?= (int) $asset['id'] ?>/download" title="下载<?= escape_html(asset_type_label((string) $asset['asset_type'])) ?>">
+                    <?php $preview = (string) ($asset['file_url'] ?? ''); ?>
+                    <span class="task-result-media"><?php if ($preview !== ''): ?><img src="<?= escape_html($preview) ?>" alt="<?= escape_html(asset_type_label((string) $asset['asset_type'])) ?>" loading="lazy"><?php else: ?><i data-lucide="file-down"></i><?php endif; ?></span>
+                    <span class="task-result-caption"><small><?= escape_html(asset_type_label((string) $asset['asset_type'])) ?></small><em><i data-lucide="download"></i>下载</em></span>
+                </a>
                 <?php endforeach; ?>
             </div>
-        </details>
-        <?php endforeach; ?>
+            <?php endif; ?>
+
+            <footer class="task-record-footer">
+                <details class="task-record-details">
+                    <summary><span>任务详情</span><i data-lucide="chevron-down"></i></summary>
+                    <dl><div><dt>实际点数</dt><dd><?= number_format((int) $job['actual_credits']) ?> 点</dd></div><div><dt>处理耗时</dt><dd><?= escape_html((string) $job['duration_label']) ?></dd></div><div><dt>结果数量</dt><dd><?= $available ?>/<?= $expected ?> <?= $unit ?></dd></div></dl>
+                </details>
+                <div class="task-record-actions">
+                    <?php if (count($assets) > 1): ?><form method="post" action="/workspace/assets/download-zip"><input type="hidden" name="_token" value="<?= escape_html($csrfToken) ?>"><?php foreach ($assets as $asset): ?><input type="hidden" name="asset_ids[]" value="<?= (int) $asset['id'] ?>"><?php endforeach; ?><button class="button small" type="submit"><i data-lucide="download"></i><span>打包下载</span></button></form><?php endif; ?>
+                    <?php if ($isFree && $needsAttention): ?><a class="button small" href="/workspace/free-create?project_id=<?= (int) $job['id'] ?>"><i data-lucide="message-square-more"></i><span>回到对话继续</span></a><?php endif; ?>
+                    <?php if ($isVideo && $needsAttention && (string) ($job['safety_status'] ?? '') !== 'blocked'): ?><a class="button small" href="/workspace/video?from=<?= (int) $job['id'] ?>">修改后再生成</a><?php endif; ?>
+                    <?php if ($canRetry): ?><form method="post" action="/workspace/jobs/<?= (int) $job['id'] ?>/retry" data-submit-loading><input type="hidden" name="_token" value="<?= escape_html($csrfToken) ?>"><button class="button small" type="submit"><i data-lucide="rotate-cw"></i><span><?= $available > 0 ? '补齐缺失图片' : '重新生成' ?></span></button></form><?php elseif (!empty($job['can_cancel'])): ?><form method="post" action="/workspace/jobs/<?= (int) $job['id'] ?>/cancel" data-confirm-message="确定取消这个任务吗？"><input type="hidden" name="_token" value="<?= escape_html($csrfToken) ?>"><button class="button small" type="submit"><i data-lucide="square"></i><span>取消任务</span></button></form><?php endif; ?>
+                </div>
+            </footer>
+        </article>
+    <?php endforeach; ?>
     </section>
-    <?php if ($totalPages > 1): ?>
-        <nav class="pagination" aria-label="任务分页">
-            <a class="button small" href="<?= escape_html($pageUrl(max(1, $page - 1))) ?>" <?= $page <= 1 ? 'aria-disabled="true"' : '' ?>>上一页</a>
-            <span>第 <?= $page ?> / <?= $totalPages ?> 页</span>
-            <a class="button small" href="<?= escape_html($pageUrl(min($totalPages, $page + 1))) ?>" <?= $page >= $totalPages ? 'aria-disabled="true"' : '' ?>>下一页</a>
-        </nav>
-    <?php endif; ?>
+    <?php if ($totalPages > 1): ?><nav class="pagination" aria-label="任务分页"><a class="button small" href="<?= escape_html($pageUrl(max(1, $page - 1))) ?>" <?= $page <= 1 ? 'aria-disabled="true"' : '' ?>>上一页</a><span>第 <?= $page ?> / <?= $totalPages ?> 页</span><a class="button small" href="<?= escape_html($pageUrl(min($totalPages, $page + 1))) ?>" <?= $page >= $totalPages ? 'aria-disabled="true"' : '' ?>>下一页</a></nav><?php endif; ?>
 <?php endif; ?>
+
 <?php require __DIR__ . '/../partials/merchant_footer.php'; ?>

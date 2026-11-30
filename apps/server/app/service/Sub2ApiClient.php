@@ -31,7 +31,6 @@ final class Sub2ApiClient
             'baseUrl' => $baseUrl,
             'keyConfigured' => $serviceKey !== '',
             'timeoutSeconds' => max(30, min(600, (int) $this->settings->get('sub2api_timeout_seconds'))),
-            'imageAsyncEnabled' => $this->settings->get('sub2api_image_async_enabled') === '1',
             'imageGatewayMode' => 'catalog',
         ];
     }
@@ -45,18 +44,12 @@ final class Sub2ApiClient
         if (in_array($capability, [
             AiCapability::SAFETY_TEXT,
             AiCapability::SAFETY_VISION,
-            AiCapability::PRODUCT_VISION,
-            AiCapability::CONTENT_PLANNER,
+            AiCapability::COMMERCE_LISTING_COPY,
         ], true)) {
             return trim($model) !== '';
         }
-        if (
-            (
-                !in_array($capability, [AiCapability::IMAGE_GENERATION, AiCapability::IMAGE_EDIT], true)
-                && !in_array($capability, [AiCapability::VIDEO_IMAGE_TO_VIDEO, AiCapability::VIDEO_TEXT_TO_VIDEO], true)
-            )
-            || trim($model) === ''
-        ) {
+        if (!in_array($capability, [AiCapability::IMAGE_GENERATION, AiCapability::IMAGE_EDIT], true)
+            || trim($model) === '') {
             return false;
         }
 

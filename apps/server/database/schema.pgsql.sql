@@ -810,6 +810,269 @@ CREATE TABLE IF NOT EXISTS admin_navigation_preferences (
 );
 CREATE INDEX IF NOT EXISTS idx_admin_navigation_recent ON admin_navigation_preferences(admin_id, last_visited_at DESC);
 
+CREATE TABLE IF NOT EXISTS commerce_shop_connections (
+    id BIGSERIAL PRIMARY KEY,
+    merchant_id BIGINT NOT NULL REFERENCES merchants(id),
+    connection_ref VARCHAR(64) NOT NULL UNIQUE,
+    platform VARCHAR(30) NOT NULL DEFAULT 'douyin',
+    external_shop_id VARCHAR(190) NULL,
+    shop_name VARCHAR(160) NULL,
+    status VARCHAR(30) NOT NULL DEFAULT 'auth_pending',
+    scopes_json TEXT NOT NULL DEFAULT '[]',
+    access_token_ciphertext TEXT NULL,
+    refresh_token_ciphertext TEXT NULL,
+    token_fingerprint CHAR(64) NULL,
+    connection_epoch INTEGER NOT NULL DEFAULT 0,
+    expires_at TIMESTAMP NULL,
+    last_synced_at TIMESTAMP NULL,
+    last_error_code VARCHAR(60) NULL,
+    last_error_message TEXT NULL,
+    created_at TIMESTAMP NOT NULL,
+    updated_at TIMESTAMP NOT NULL,
+    UNIQUE (merchant_id, platform, external_shop_id)
+);
+CREATE INDEX IF NOT EXISTS idx_commerce_connections_merchant ON commerce_shop_connections(merchant_id, status, id);
+
+CREATE TABLE IF NOT EXISTS commerce_authorization_sessions (
+    id BIGSERIAL PRIMARY KEY,
+    merchant_id BIGINT NOT NULL REFERENCES merchants(id),
+    merchant_user_id BIGINT NOT NULL REFERENCES merchant_users(id),
+    connection_id BIGINT NOT NULL REFERENCES commerce_shop_connections(id),
+    state_hash CHAR(64) NOT NULL UNIQUE,
+    status VARCHAR(30) NOT NULL DEFAULT 'pending',
+    expires_at TIMESTAMP NOT NULL,
+    consumed_at TIMESTAMP NULL,
+    created_at TIMESTAMP NOT NULL,
+    updated_at TIMESTAMP NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_commerce_authorization_pending ON commerce_authorization_sessions(merchant_id, merchant_user_id, status, expires_at);
+
+CREATE TABLE IF NOT EXISTS commerce_sync_runs (
+    id BIGSERIAL PRIMARY KEY,
+    merchant_id BIGINT NOT NULL REFERENCES merchants(id),
+    connection_id BIGINT NOT NULL REFERENCES commerce_shop_connections(id),
+    connection_epoch INTEGER NOT NULL,
+    dataset VARCHAR(80) NOT NULL,
+    window_from TIMESTAMP NULL,
+    window_to TIMESTAMP NULL,
+    idempotency_key VARCHAR(120) NOT NULL UNIQUE,
+    status VARCHAR(30) NOT NULL DEFAULT 'queued',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    record_count INTEGER NOT NULL DEFAULT 0,
+    checkpoint_json TEXT NOT NULL DEFAULT '{}',
+    error_code VARCHAR(60) NULL,
+    error_message TEXT NULL,
+    available_at TIMESTAMP NOT NULL,
+    started_at TIMESTAMP NULL,
+    heartbeat_at TIMESTAMP NULL,
+    finished_at TIMESTAMP NULL,
+    created_at TIMESTAMP NOT NULL,
+    updated_at TIMESTAMP NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_commerce_sync_claim ON commerce_sync_runs(status, available_at, id);
+CREATE INDEX IF NOT EXISTS idx_commerce_sync_merchant ON commerce_sync_runs(merchant_id, dataset, id);
+
+CREATE TABLE IF NOT EXISTS commerce_data_snapshots (
+    id BIGSERIAL PRIMARY KEY,
+    merchant_id BIGINT NOT NULL REFERENCES merchants(id),
+    connection_id BIGINT NOT NULL REFERENCES commerce_shop_connections(id),
+    sync_run_id BIGINT NOT NULL REFERENCES commerce_sync_runs(id),
+    snapshot_key CHAR(64) NOT NULL UNIQUE,
+    dataset VARCHAR(80) NOT NULL,
+    source_record_id VARCHAR(190) NOT NULL,
+    record_hash CHAR(64) NOT NULL,
+    collected_at TIMESTAMP NOT NULL,
+    record_json TEXT NOT NULL,
+    provenance_json TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_commerce_snapshots_merchant ON commerce_data_snapshots(merchant_id, dataset, collected_at DESC);
+
+CREATE TABLE IF NOT EXISTS commerce_selection_plans (
+    id BIGSERIAL PRIMARY KEY,
+    merchant_id BIGINT NOT NULL REFERENCES merchants(id),
+    connection_id BIGINT NULL REFERENCES commerce_shop_connections(id),
+    connection_epoch INTEGER NULL,
+    plan_ref VARCHAR(64) NOT NULL,
+    version INTEGER NOT NULL,
+    name VARCHAR(160) NOT NULL,
+    status VARCHAR(30) NOT NULL DEFAULT 'draft',
+    category_refs_json TEXT NOT NULL DEFAULT '[]',
+    data_sources_json TEXT NOT NULL DEFAULT '[]',
+    scoring_policy_json TEXT NOT NULL DEFAULT '{}',
+    daily_candidate_limit INTEGER NOT NULL DEFAULT 10,
+    created_by_user_id BIGINT NOT NULL REFERENCES merchant_users(id),
+    created_at TIMESTAMP NOT NULL,
+    updated_at TIMESTAMP NOT NULL,
+    UNIQUE (merchant_id, plan_ref, version)
+);
+CREATE INDEX IF NOT EXISTS idx_commerce_selection_plans ON commerce_selection_plans(merchant_id, status, id);
+
+CREATE TABLE IF NOT EXISTS commerce_selection_runs (
+    id BIGSERIAL PRIMARY KEY,
+    merchant_id BIGINT NOT NULL REFERENCES merchants(id),
+    plan_id BIGINT NOT NULL REFERENCES commerce_selection_plans(id),
+    plan_version INTEGER NOT NULL,
+    idempotency_key VARCHAR(120) NOT NULL UNIQUE,
+    snapshot_set_hash CHAR(64) NOT NULL,
+    status VARCHAR(30) NOT NULL DEFAULT 'queued',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    candidate_count INTEGER NOT NULL DEFAULT 0,
+    checkpoint_json TEXT NOT NULL DEFAULT '{}',
+    error_code VARCHAR(60) NULL,
+    error_message TEXT NULL,
+    available_at TIMESTAMP NOT NULL,
+    started_at TIMESTAMP NULL,
+    heartbeat_at TIMESTAMP NULL,
+    finished_at TIMESTAMP NULL,
+    created_at TIMESTAMP NOT NULL,
+    updated_at TIMESTAMP NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_commerce_selection_run_claim ON commerce_selection_runs(status, available_at, id);
+CREATE INDEX IF NOT EXISTS idx_commerce_selection_run_merchant ON commerce_selection_runs(merchant_id, status, id);
+
+CREATE TABLE IF NOT EXISTS commerce_selection_candidates (
+    id BIGSERIAL PRIMARY KEY,
+    merchant_id BIGINT NOT NULL REFERENCES merchants(id),
+    connection_id BIGINT NULL REFERENCES commerce_shop_connections(id),
+    snapshot_id BIGINT NULL REFERENCES commerce_data_snapshots(id),
+    selection_run_id BIGINT NULL REFERENCES commerce_selection_runs(id),
+    candidate_key CHAR(64) NOT NULL UNIQUE,
+    source_type VARCHAR(40) NOT NULL,
+    dataset VARCHAR(80) NOT NULL,
+    source_record_id VARCHAR(190) NOT NULL,
+    title VARCHAR(240) NOT NULL,
+    category_ref VARCHAR(190) NOT NULL,
+    collected_at TIMESTAMP NOT NULL,
+    metric_from TIMESTAMP NOT NULL,
+    metric_to TIMESTAMP NOT NULL,
+    metric_timezone VARCHAR(60) NOT NULL,
+    methodology TEXT NOT NULL,
+    metrics_json TEXT NOT NULL,
+    evidence_json TEXT NOT NULL,
+    score_json TEXT NOT NULL DEFAULT '{}',
+    matched_supply_item_id BIGINT NULL,
+    supply_status VARCHAR(30) NOT NULL DEFAULT 'needs_supply',
+    status VARCHAR(30) NOT NULL DEFAULT 'discovered',
+    created_at TIMESTAMP NOT NULL,
+    updated_at TIMESTAMP NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_commerce_candidates_merchant ON commerce_selection_candidates(merchant_id, status, id);
+CREATE INDEX IF NOT EXISTS idx_commerce_candidates_category ON commerce_selection_candidates(merchant_id, category_ref, id);
+
+CREATE TABLE IF NOT EXISTS commerce_supply_items (
+    id BIGSERIAL PRIMARY KEY,
+    merchant_id BIGINT NOT NULL REFERENCES merchants(id),
+    supply_ref VARCHAR(190) NOT NULL,
+    supply_version VARCHAR(120) NOT NULL,
+    source_type VARCHAR(40) NOT NULL,
+    title VARCHAR(240) NOT NULL,
+    category_ref VARCHAR(190) NOT NULL,
+    skus_json TEXT NOT NULL,
+    facts_json TEXT NOT NULL,
+    images_json TEXT NOT NULL,
+    qualification_status VARCHAR(30) NOT NULL,
+    qualifications_json TEXT NOT NULL,
+    fulfillment_json TEXT NOT NULL,
+    provenance_json TEXT NOT NULL,
+    status VARCHAR(30) NOT NULL DEFAULT 'active',
+    created_at TIMESTAMP NOT NULL,
+    updated_at TIMESTAMP NOT NULL,
+    UNIQUE (merchant_id, supply_ref, supply_version)
+);
+CREATE INDEX IF NOT EXISTS idx_commerce_supply_merchant ON commerce_supply_items(merchant_id, status, id);
+
+CREATE TABLE IF NOT EXISTS commerce_product_dossiers (
+    id BIGSERIAL PRIMARY KEY,
+    merchant_id BIGINT NOT NULL REFERENCES merchants(id),
+    candidate_id BIGINT NOT NULL REFERENCES commerce_selection_candidates(id),
+    supply_item_id BIGINT NOT NULL REFERENCES commerce_supply_items(id),
+    version INTEGER NOT NULL,
+    status VARCHAR(30) NOT NULL DEFAULT 'draft',
+    title VARCHAR(240) NOT NULL,
+    category_ref VARCHAR(190) NOT NULL,
+    skus_json TEXT NOT NULL,
+    facts_json TEXT NOT NULL,
+    images_json TEXT NOT NULL,
+    qualification_status VARCHAR(30) NOT NULL,
+    qualifications_json TEXT NOT NULL,
+    fulfillment_json TEXT NOT NULL,
+    provenance_json TEXT NOT NULL,
+    pending_confirmation_json TEXT NOT NULL DEFAULT '[]',
+    copy_status VARCHAR(30) NOT NULL DEFAULT 'not_started',
+    copy_version INTEGER NOT NULL DEFAULT 0,
+    copy_payload_json TEXT NULL,
+    copy_provenance_json TEXT NULL,
+    copy_source_hash CHAR(64) NULL,
+    copy_model VARCHAR(190) NULL,
+    copy_prompt_code VARCHAR(120) NULL,
+    copy_prompt_hash CHAR(64) NULL,
+    copy_request_id VARCHAR(190) NULL,
+    copy_error_message TEXT NULL,
+    copy_updated_by_user_id BIGINT NULL REFERENCES merchant_users(id),
+    copy_generated_at TIMESTAMP NULL,
+    copy_confirmed_at TIMESTAMP NULL,
+    confirmed_by_user_id BIGINT NULL REFERENCES merchant_users(id),
+    confirmed_at TIMESTAMP NULL,
+    created_at TIMESTAMP NOT NULL,
+    updated_at TIMESTAMP NOT NULL,
+    UNIQUE (merchant_id, candidate_id, version)
+);
+CREATE INDEX IF NOT EXISTS idx_commerce_dossiers_merchant ON commerce_product_dossiers(merchant_id, status, id);
+CREATE INDEX IF NOT EXISTS idx_commerce_dossiers_copy ON commerce_product_dossiers(merchant_id, copy_status, id);
+
+CREATE TABLE IF NOT EXISTS commerce_listing_publications (
+    id BIGSERIAL PRIMARY KEY,
+    merchant_id BIGINT NOT NULL REFERENCES merchants(id),
+    connection_id BIGINT NOT NULL REFERENCES commerce_shop_connections(id),
+    connection_epoch INTEGER NOT NULL,
+    dossier_id BIGINT NOT NULL REFERENCES commerce_product_dossiers(id),
+    dossier_version INTEGER NOT NULL,
+    publish_mode VARCHAR(20) NOT NULL DEFAULT 'draft',
+    automation_level VARCHAR(10) NOT NULL DEFAULT 'L2',
+    status VARCHAR(30) NOT NULL DEFAULT 'draft',
+    normalized_payload_hash CHAR(64) NOT NULL,
+    client_request_id VARCHAR(120) NOT NULL,
+    idempotency_key VARCHAR(120) NOT NULL UNIQUE,
+    preflight_json TEXT NOT NULL DEFAULT '{}',
+    confirmation_json TEXT NOT NULL DEFAULT '{}',
+    platform_payload_json TEXT NOT NULL DEFAULT '{}',
+    platform_request_id VARCHAR(190) NULL,
+    external_listing_id VARCHAR(190) NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    available_at TIMESTAMP NOT NULL,
+    heartbeat_at TIMESTAMP NULL,
+    last_error_code VARCHAR(60) NULL,
+    last_error_message TEXT NULL,
+    submitted_at TIMESTAMP NULL,
+    reconciled_at TIMESTAMP NULL,
+    created_at TIMESTAMP NOT NULL,
+    updated_at TIMESTAMP NOT NULL,
+    UNIQUE (merchant_id, connection_id, client_request_id)
+);
+CREATE INDEX IF NOT EXISTS idx_commerce_publication_claim ON commerce_listing_publications(status, available_at, id);
+CREATE INDEX IF NOT EXISTS idx_commerce_publication_merchant ON commerce_listing_publications(merchant_id, status, id);
+
+CREATE TABLE IF NOT EXISTS commerce_publication_events (
+    id BIGSERIAL PRIMARY KEY,
+    merchant_id BIGINT NOT NULL REFERENCES merchants(id),
+    publication_id BIGINT NOT NULL REFERENCES commerce_listing_publications(id),
+    event_key CHAR(64) NOT NULL UNIQUE,
+    event_type VARCHAR(60) NOT NULL,
+    from_status VARCHAR(30) NULL,
+    to_status VARCHAR(30) NOT NULL,
+    platform_request_id VARCHAR(190) NULL,
+    details_json TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_commerce_publication_events ON commerce_publication_events(publication_id, id);
+
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    version VARCHAR(120) PRIMARY KEY,
+    checksum CHAR(64) NOT NULL,
+    applied_at TIMESTAMP NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS admin_onboarding_progress (
     id BIGSERIAL PRIMARY KEY,
     admin_id BIGINT NOT NULL UNIQUE REFERENCES admin_users(id),

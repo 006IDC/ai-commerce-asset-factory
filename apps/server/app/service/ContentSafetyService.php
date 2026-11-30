@@ -340,27 +340,67 @@ final class ContentSafetyService
 
     private function serviceDiagnostic(array $configuration): array
     {
+        $modalityDiagnostics = [
+            'text' => ['label' => '文字', 'state' => 'unchecked', 'error' => '', 'notice' => '', 'checkedAt' => ''],
+            'image' => ['label' => '图片', 'state' => 'unchecked', 'error' => '', 'notice' => '', 'checkedAt' => ''],
+        ];
         $default = [
-            'serviceState' => !$configuration['enabled'] ? 'disabled' : (!$configuration['externalEnabled'] ? 'local_only' : 'ready'),
+            'serviceState' => !$configuration['enabled'] ? 'disabled' : (!$configuration['externalEnabled'] ? 'local_only' : 'unchecked'),
             'lastServiceError' => '',
             'serviceNotice' => '',
             'lastCheckedAt' => '',
+            'modalityDiagnostics' => $modalityDiagnostics,
         ];
         if (!$configuration['enabled'] || !$configuration['externalEnabled']) {
             return $default;
         }
         try {
-            $latest = Db::name('content_moderation_checks')->whereIn('status', ['safe', 'blocked', 'error'])
-                ->order('id', 'desc')->field('status,reason,created_at')->find();
-            if (!$latest) {
-                return $default;
+            foreach ($modalityDiagnostics as $type => &$diagnostic) {
+                $latest = Db::name('content_moderation_checks')
+                    ->where('content_type', $type)
+                    ->whereIn('status', ['safe', 'blocked', 'error'])
+                    ->order('id', 'desc')
+                    ->field('status,reason,created_at')
+                    ->find();
+                if (!$latest) {
+                    continue;
+                }
+                $reason = trim((string) ($latest['reason'] ?? ''));
+                $diagnostic['state'] = (string) $latest['status'] === 'error' ? 'degraded' : 'ready';
+                $diagnostic['error'] = (string) $latest['status'] === 'error' ? $reason : '';
+                $diagnostic['notice'] = (string) $latest['status'] !== 'error'
+                    && str_contains($reason, '已自动切换至备用视觉审核') ? $reason : '';
+                $diagnostic['checkedAt'] = (string) ($latest['created_at'] ?? '');
             }
-            $reason = (string) $latest['reason'];
+            unset($diagnostic);
+            $errors = [];
+            $notices = [];
+            $checkedAt = [];
+            $states = [];
+            foreach ($modalityDiagnostics as $diagnostic) {
+                $states[] = (string) $diagnostic['state'];
+                if ($diagnostic['error'] !== '') {
+                    $errors[] = $diagnostic['label'] . '：' . $diagnostic['error'];
+                }
+                if ($diagnostic['notice'] !== '') {
+                    $notices[] = $diagnostic['label'] . '：' . $diagnostic['notice'];
+                }
+                if ($diagnostic['checkedAt'] !== '') {
+                    $checkedAt[] = $diagnostic['checkedAt'];
+                }
+            }
+            rsort($checkedAt);
+            $serviceState = in_array('degraded', $states, true)
+                ? 'degraded'
+                : (count(array_filter($states, static fn (string $state): bool => $state === 'ready')) === count($modalityDiagnostics)
+                    ? 'ready'
+                    : 'unchecked');
             return [
-                'serviceState' => (string) $latest['status'] === 'error' ? 'degraded' : 'ready',
-                'lastServiceError' => (string) $latest['status'] === 'error' ? (string) $latest['reason'] : '',
-                'serviceNotice' => (string) $latest['status'] !== 'error' && str_contains($reason, '已自动切换至备用视觉审核') ? $reason : '',
-                'lastCheckedAt' => (string) $latest['created_at'],
+                'serviceState' => $serviceState,
+                'lastServiceError' => implode('；', $errors),
+                'serviceNotice' => implode('；', $notices),
+                'lastCheckedAt' => (string) ($checkedAt[0] ?? ''),
+                'modalityDiagnostics' => $modalityDiagnostics,
             ];
         } catch (\Throwable) {
             return $default;

@@ -14,7 +14,7 @@
 
 - `APP_DEBUG=false`、`COOKIE_SECURE=true`，使用随机 `APP_KEY`、强管理员密码和独立数据库账户。
 - Nginx 只把 `apps/server/public/` 暴露为站点根目录，不允许执行任意 PHP 文件。
-- Sub2API、ComfyUI、Ark Bridge 和不对外服务的管理接口只监听回环地址或受控私网。
+- 独立模型网关和不对外服务的管理接口只监听回环地址或受控私网；视频供应商按部署者核实的HTTPS接口配置。旧画布与桥接组件不属于当前部署。
 - Worker 使用非 root 用户，仅允许写入 `runtime/` 和 `public/storage/`。
 - 对外下载必须使用 HTTPS，并保持 DNS/私网校验、响应大小限制和内容类型验证。
 

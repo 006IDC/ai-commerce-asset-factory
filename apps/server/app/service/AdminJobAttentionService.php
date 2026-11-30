@@ -31,7 +31,7 @@ final class AdminJobAttentionService
     public function applyAttention(mixed $query, string $period = '24h'): void
     {
         $activeResultCount = "(SELECT COUNT(*) FROM assets attention_assets WHERE attention_assets.job_id = j.id AND attention_assets.status = 'active' AND attention_assets.file_url <> '')";
-        $expectedResultCount = "(CASE WHEN j.output_kind = 'video' THEN 1 WHEN j.progress_total > 0 THEN j.progress_total ELSE 1 END)";
+        $expectedResultCount = "(CASE WHEN j.progress_total > 0 THEN j.progress_total ELSE 1 END)";
         $query->where(static function ($nested) use ($activeResultCount, $expectedResultCount): void {
             $nested->whereIn('j.status', self::ATTENTION_STATUSES)
                 ->whereOr(static function ($missing) use ($activeResultCount, $expectedResultCount): void {

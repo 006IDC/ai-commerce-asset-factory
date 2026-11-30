@@ -39,7 +39,7 @@ final class GenerationExecutionAttemptService
         }
 
         $routing = $this->object($job['route_snapshot_json'] ?? null);
-        $channel = (string) ($job['platform'] ?? '') === 'canvas' ? 'comfyui' : 'direct';
+        $channel = 'direct';
         $idempotencyKey = "generation-item:{$itemId}:attempt:{$attemptNo}";
         $now = Web::now();
         try {
@@ -98,29 +98,6 @@ final class GenerationExecutionAttemptService
         );
     }
 
-    public function markProviderMetadata(int $itemId, string $comfyPromptId, array $metadata): void
-    {
-        $attempt = Db::name('generation_execution_attempts')
-            ->where('generation_item_id', $itemId)
-            ->order('attempt_no', 'desc')
-            ->find();
-        if (!$attempt) {
-            return;
-        }
-        $sub2ApiRequestId = mb_strimwidth(trim((string) ($metadata['sub2api_request_id'] ?? '')), 0, 190, '');
-        $comfyPromptId = mb_strimwidth(trim($comfyPromptId), 0, 190, '');
-        $usage = is_array($metadata['usage'] ?? null) ? $metadata['usage'] : [];
-        $updates = [
-            'comfyui_prompt_id' => $comfyPromptId !== '' ? $comfyPromptId : ($attempt['comfyui_prompt_id'] ?? null),
-            'sub2api_request_id' => $sub2ApiRequestId !== '' ? $sub2ApiRequestId : ($attempt['sub2api_request_id'] ?? null),
-            'provider_task_id' => $sub2ApiRequestId !== '' ? $sub2ApiRequestId : ($attempt['provider_task_id'] ?? null),
-            'usage_summary_json' => json_encode([
-                'provider_usage' => $usage,
-            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE),
-        ];
-        Db::name('generation_execution_attempts')->where('id', (int) $attempt['id'])->update($updates);
-    }
-
     public function succeed(int $attemptId, ?string $requestId, int $assetId, array $providerMetadata = []): void
     {
         $this->finish($attemptId, 'succeeded', $requestId, [
@@ -170,13 +147,6 @@ final class GenerationExecutionAttemptService
         $requestId = mb_strimwidth(trim($requestId), 0, 190, '');
         if ($requestId === '') {
             return [];
-        }
-        if (str_starts_with($requestId, 'comfyui:')) {
-            return [
-                'client_request_id' => $requestId,
-                'comfyui_prompt_id' => substr($requestId, strlen('comfyui:')),
-                'provider_task_id' => $requestId,
-            ];
         }
         if (str_starts_with($requestId, 'sub2api:')) {
             return [

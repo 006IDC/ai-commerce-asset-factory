@@ -4,11 +4,11 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <title>注册商家 - AI 电商素材工厂</title>
-    <link rel="stylesheet" href="/static/app.css?v=20260803-1">
-    <link rel="stylesheet" href="/static/experience.css?v=20260731-3">
-    <link rel="stylesheet" href="/static/design-tokens.css?v=20260808-1">
-    <script defer src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
-    <script defer src="/static/console.js?v=20260803-1"></script>
+    <link rel="stylesheet" href="/static/design-tokens.css?v=20260828-1">
+    <link rel="stylesheet" href="/static/app.css?v=20260829-6">
+    <link rel="stylesheet" href="/static/auth.css?v=20260823-2">
+    <script defer src="/static/vendor/lucide-0.468.0.min.js"></script>
+    <script defer src="/static/console.js?v=20260821-2"></script>
     <script defer src="/static/experience.js?v=20260731-1"></script>
     <?php if ($geetestConfiguration['configured']): ?><script defer src="https://static.geetest.com/static/tools/gt.js"></script><?php endif; ?>
 </head>
@@ -16,7 +16,7 @@
 <div class="auth-page">
     <section class="auth-brand">
         <div class="brand-lockup"><span class="brand-mark">AI</span><div><strong>AI 电商素材工厂</strong><small>商家工作台</small></div></div>
-        <div class="auth-signal"><h1>建立商户账户，开始管理素材生产。</h1><p>注册后自动创建独立商户空间，并按平台当前规则发放注册福利。</p></div>
+        <div class="auth-signal"><h1>建立商户账户，开始创作商品图片。</h1><p>注册后自动创建独立商户空间，并按平台当前规则发放注册福利。</p></div>
         <div class="auth-meta"><div>注册点数<strong><?= number_format((int) $registrationBenefit['credits']) ?> 点</strong></div><div>赠送套餐<strong><?= escape_html($registrationBenefit['plan']['name'] ?? '无') ?></strong></div></div>
     </section>
     <main class="auth-main">

@@ -56,14 +56,13 @@
     <div class="panel-header"><div><h3>历史素材迁移</h3><p>上传到当前远程存储，校验成功后切换主地址并保留本地备份</p></div><div class="button-row"><form method="post" action="/admin/storage/migrations/scan"><input type="hidden" name="_token" value="<?= escape_html($csrfToken) ?>"><button class="button" type="submit">扫描本地素材</button></form><form method="post" action="/admin/storage/migrations/process"><input type="hidden" name="_token" value="<?= escape_html($csrfToken) ?>"><button class="button primary" type="submit" <?= !$configuration['remote'] || !$configuration['configured'] ? 'disabled' : '' ?>>迁移下一批</button></form></div></div>
     <div class="stats-grid migration-stats">
         <article class="stat"><small>本地素材图</small><strong><?= (int) $migrationStatus['localAssets'] ?></strong><span>等待迁移的有效素材</span></article>
-        <article class="stat"><small>本地 SKU 图</small><strong><?= (int) $migrationStatus['localSkus'] ?></strong><span>等待迁移的商品参考图</span></article>
-        <article class="stat"><small>本地详情页原图</small><strong><?= (int) $migrationStatus['localDetailProjects'] ?></strong><span>等待迁移的实拍参考图</span></article>
+        <article class="stat"><small>本地商品参考图</small><strong><?= (int) $migrationStatus['localSkus'] ?></strong><span>等待迁移的图片</span></article>
         <article class="stat"><small>待处理</small><strong><?= (int) $migrationStatus['pending'] ?></strong><span>包含可重试失败任务</span></article>
         <article class="stat"><small>迁移完成</small><strong><?= (int) $migrationStatus['completed'] ?></strong><span>本地副本仍然保留</span></article>
     </div>
-    <div class="table-wrap"><table class="data-table"><thead><tr><th>类型</th><th>来源</th><th>目标</th><th>状态</th><th>尝试</th><th>错误</th><th>更新时间</th></tr></thead><tbody>
-        <?php foreach ($migrationStatus['recent'] as $row): ?><tr><td><?= $row['source_type'] === 'sku' ? 'SKU 参考图' : ($row['source_type'] === 'detail_project' ? '详情页实拍图' : '生成素材') ?> #<?= (int) $row['source_id'] ?></td><td class="code-value"><?= escape_html($row['source_url']) ?></td><td class="code-value"><?= escape_html($row['target_url'] ?: '-') ?></td><td><span class="badge <?= escape_html($row['status']) ?>"><?= escape_html(record_status_label($row['status'])) ?></span></td><td><?= (int) $row['attempts'] ?> / 5</td><td><?= escape_html($row['error_message'] ?: '-') ?></td><td><?= escape_html($row['updated_at']) ?></td></tr><?php endforeach; ?>
-        <?php if (!$migrationStatus['recent']): ?><tr><td colspan="7"><div class="empty-state"><strong>暂无迁移任务</strong><span>切换远程存储后先扫描本地素材。</span></div></td></tr><?php endif; ?>
+    <div class="table-wrap"><table class="data-table admin-responsive-table"><thead><tr><th>类型</th><th>来源</th><th>目标</th><th>状态</th><th>尝试</th><th>错误</th><th>更新时间</th></tr></thead><tbody>
+        <?php foreach ($migrationStatus['recent'] as $row): ?><tr><td data-label="类型"><?= $row['source_type'] === 'sku' ? '商品参考图' : '生成素材' ?> #<?= (int) $row['source_id'] ?></td><td class="code-value" data-label="来源"><?= escape_html($row['source_url']) ?></td><td class="code-value" data-label="目标"><?= escape_html($row['target_url'] ?: '-') ?></td><td data-label="状态"><span class="badge <?= escape_html($row['status']) ?>"><?= escape_html(record_status_label($row['status'])) ?></span></td><td data-label="尝试"><?= (int) $row['attempts'] ?> / 5</td><td data-label="错误"><?= escape_html($row['error_message'] ?: '-') ?></td><td data-label="更新时间"><?= escape_html($row['updated_at']) ?></td></tr><?php endforeach; ?>
+        <?php if (!$migrationStatus['recent']): ?><tr class="admin-responsive-empty"><td colspan="7"><div class="empty-state"><strong>暂无迁移任务</strong><span>切换远程存储后先扫描本地素材。</span></div></td></tr><?php endif; ?>
     </tbody></table></div>
 </section>
 <?php require __DIR__ . '/../partials/admin_footer.php'; ?>

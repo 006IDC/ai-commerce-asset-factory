@@ -24,7 +24,7 @@ final class SecurityHeaders
                 "object-src 'none'",
                 "frame-ancestors 'none'",
                 "form-action 'self'",
-                "script-src 'self' 'unsafe-inline' https://unpkg.com https://*.geetest.com https://*.geevisit.com",
+                "script-src 'self' 'unsafe-inline' https://*.geetest.com https://*.geevisit.com",
                 "style-src 'self' 'unsafe-inline' https://*.geetest.com https://*.geevisit.com",
                 "img-src 'self' data: blob: https:",
                 "media-src 'self' blob: https:",

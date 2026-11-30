@@ -82,7 +82,6 @@ final class AiMediaExecutionService
     {
         $capability = match (strtolower(trim($profile))) {
             'image_edits' => AiCapability::IMAGE_EDIT,
-            'video_async' => AiCapability::VIDEO_IMAGE_TO_VIDEO,
             default => AiCapability::IMAGE_GENERATION,
         };
         return $this->hasCapabilityRoute($modelId, $capability);
@@ -197,8 +196,6 @@ final class AiMediaExecutionService
     {
         return match ($capability) {
             AiCapability::IMAGE_EDIT => 'image_edits',
-            AiCapability::VIDEO_IMAGE_TO_VIDEO,
-            AiCapability::VIDEO_TEXT_TO_VIDEO => 'video_async',
             default => 'images',
         };
     }

@@ -8,30 +8,7 @@
     var mobileButton = document.querySelector('[data-admin-mobile-menu]');
     var mobileClose = document.querySelector('[data-admin-mobile-close]');
     var mobileDrawer = document.querySelector('[data-admin-mobile-drawer]');
-    var navigationGroups = Array.prototype.slice.call(document.querySelectorAll('[data-admin-nav-group]'));
     var previousFocus = null;
-    var hoverOpenTimer = null;
-    var hoverCloseTimer = null;
-    var desktopHover = window.matchMedia('(hover: hover) and (pointer: fine)');
-
-    function clearNavigationTimers() {
-        window.clearTimeout(hoverOpenTimer);
-        window.clearTimeout(hoverCloseTimer);
-        hoverOpenTimer = null;
-        hoverCloseTimer = null;
-    }
-
-    function openNavigationGroup(group) {
-        clearNavigationTimers();
-        closeNavigationGroups(group);
-        group.open = true;
-    }
-
-    function closeNavigationGroups(except) {
-        navigationGroups.forEach(function (group) {
-            if (group !== except) group.open = false;
-        });
-    }
 
     function closeMobile() {
         shell.classList.remove('is-mobile-open');
@@ -45,7 +22,6 @@
 
     function openMobile() {
         previousFocus = document.activeElement;
-        closeNavigationGroups();
         shell.classList.add('is-mobile-open');
         document.body.classList.add('admin-mobile-navigation-open');
         if (backdrop) backdrop.hidden = false;
@@ -53,49 +29,6 @@
         if (mobileDrawer) mobileDrawer.setAttribute('aria-hidden', 'false');
         if (mobileClose) mobileClose.focus();
     }
-
-    navigationGroups.forEach(function (group) {
-        var summary = group.querySelector('summary');
-        group.addEventListener('toggle', function () {
-            if (group.open) closeNavigationGroups(group);
-        });
-        group.addEventListener('mouseenter', function () {
-            if (!desktopHover.matches) return;
-            window.clearTimeout(hoverCloseTimer);
-            hoverOpenTimer = window.setTimeout(function () {
-                openNavigationGroup(group);
-            }, 100);
-        });
-        group.addEventListener('mouseleave', function () {
-            if (!desktopHover.matches) return;
-            window.clearTimeout(hoverOpenTimer);
-            hoverCloseTimer = window.setTimeout(function () {
-                if (!group.contains(document.activeElement)) group.open = false;
-            }, 200);
-        });
-        group.addEventListener('focusin', function () {
-            window.clearTimeout(hoverCloseTimer);
-        });
-        group.addEventListener('focusout', function (event) {
-            if (group.contains(event.relatedTarget)) return;
-            hoverCloseTimer = window.setTimeout(function () {
-                group.open = false;
-            }, 200);
-        });
-        if (summary) {
-            summary.addEventListener('keydown', function (event) {
-                if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault();
-                    group.open ? (group.open = false) : openNavigationGroup(group);
-                }
-                if (event.key === 'Escape') {
-                    event.preventDefault();
-                    group.open = false;
-                    summary.focus();
-                }
-            });
-        }
-    });
 
     if (mobileButton) mobileButton.addEventListener('click', openMobile);
     if (mobileClose) mobileClose.addEventListener('click', closeMobile);
@@ -118,7 +51,6 @@
     function setTaskReminderOpen(open, restoreFocus) {
         if (!taskReminder || !taskReminderToggle || !taskReminderPanel) return;
         if (open) {
-            closeNavigationGroups();
             if (accountMenu) accountMenu.open = false;
             taskReminderPreviousFocus = document.activeElement;
             taskReminder.classList.add('is-open');
@@ -171,9 +103,6 @@
         }
     });
 
-    document.addEventListener('click', function (event) {
-        if (!event.target.closest('[data-admin-nav-group]')) closeNavigationGroups();
-    });
     document.addEventListener('keydown', function (event) {
         if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
             event.preventDefault();
@@ -190,13 +119,37 @@
                 closeAccountMenu(true);
                 return;
             }
-            clearNavigationTimers();
-            closeNavigationGroups();
             document.querySelectorAll('details[data-dismiss-on-outside][open]').forEach(function (details) {
                 details.open = false;
             });
             if (shell.classList.contains('is-mobile-open')) closeMobile();
         }
+    });
+
+    var promptEditorForms = Array.prototype.slice.call(document.querySelectorAll('[data-prompt-editor-form]'));
+    promptEditorForms.forEach(function (form) {
+        var input = form.querySelector('[data-prompt-editor-content]');
+        var state = form.querySelector('[data-prompt-save-state]');
+        if (!input || !state) return;
+        var stateLabel = state.querySelector('span');
+        var initialValue = input.value;
+        var syncPromptState = function () {
+            var dirty = input.value !== initialValue;
+            form.classList.toggle('is-dirty', dirty);
+            state.classList.toggle('is-dirty', dirty);
+            if (stateLabel) stateLabel.textContent = dirty ? '有未保存修改' : '已保存';
+        };
+        input.addEventListener('input', syncPromptState);
+        form.addEventListener('submit', function () {
+            form.classList.remove('is-dirty');
+            state.classList.remove('is-dirty');
+            if (stateLabel) stateLabel.textContent = '正在保存';
+        });
+    });
+    window.addEventListener('beforeunload', function (event) {
+        if (!promptEditorForms.some(function (form) { return form.classList.contains('is-dirty'); })) return;
+        event.preventDefault();
+        event.returnValue = '';
     });
 
     var paidTestDialog = document.querySelector('[data-paid-test-dialog]');
