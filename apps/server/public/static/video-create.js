@@ -1,6 +1,16 @@
 (() => {
     'use strict';
 
+    function createLocalPreviewUrl(file) {
+        const url = new URL(URL.createObjectURL(file));
+        // Only browser-created, same-origin blob URLs belong in local previews.
+        if (url.protocol !== 'blob:' || url.origin !== window.location.origin) {
+            URL.revokeObjectURL(url.href);
+            return '';
+        }
+        return url.href;
+    }
+
     const root = document.querySelector('[data-video-create]');
     const form = root?.querySelector('[data-video-form]');
     const input = root?.querySelector('[data-video-images]');
@@ -47,7 +57,7 @@
             const item = document.createElement('div');
             item.className = 'video-create-thumbnail';
             const image = document.createElement('img');
-            const url = URL.createObjectURL(file);
+            const url = createLocalPreviewUrl(file);
             urls.push(url);
             image.src = url;
             image.alt = `参考图片 ${index + 1}`;

@@ -22,6 +22,9 @@ class Element {
         this.files = [];
         this.hidden = false;
         this._html = '';
+        this.dataset = {};
+        this.style = {};
+        this.options = [];
         const classes = new Set();
         this.classList = {
             add: (...names) => names.forEach(name => classes.add(name)),
@@ -48,6 +51,9 @@ class Element {
     emit(name, event = {}) {
         (this.listeners.get(name) || []).forEach(callback => callback({target: this, preventDefault() {}, ...event}));
     }
+    append(...children) { children.forEach(child => this.appendChild(child)); }
+    replaceChildren(...children) { this.children = []; this.append(...children); }
+    dispatchEvent(event) { this.emit(event.type, event); }
     appendChild(child) { this.children.push(child); child.parent = this; return child; }
     prepend(child) { this.children.unshift(child); child.parent = this; }
     remove() { this.parent.children.splice(this.parent.children.indexOf(this), 1); }
@@ -74,9 +80,12 @@ function environment() {
         location: new URL(origin + '/workspace/tools'), innerWidth: 1200,
         addEventListener() {}, localStorage: {getItem() { return null; }, setItem() {}},
         lucide: {createIcons() {}},
+        sessionStorage: {getItem() { return null; }, removeItem() {}},
     };
     const context = vm.createContext({
         document, window, URL: TestURL, URLSearchParams, DataTransfer,
+        HTMLElement: Element, HTMLFormElement: Element, HTMLInputElement: Element,
+        HTMLTextAreaElement: Element, HTMLSelectElement: Element, HTMLButtonElement: Element, HTMLImageElement: Element,
         navigator: {clipboard: {writeText: () => Promise.resolve()}},
         fetch: () => Promise.reject(new Error('No network is permitted in this test.')),
         Event: class { constructor(type) { this.type = type; } },
@@ -190,6 +199,46 @@ async function main() {
         assert.equal(view['data-asset-viewer-image'].src, '');
         button.setAttribute('data-asset-preview-src', 'blob:' + origin + '/local'); button.emit('click');
         assert.equal(view['data-asset-viewer-image'].src, 'blob:' + origin + '/local');
+    }
+    // Exercise each current file-picker consumer, including cleanup/removal, rather
+    // than accepting arbitrary input strings as preview addresses.
+    for (const name of ['free-create-runtime.js', 'product-suite-runtime.js', 'video-create.js']) {
+        const env = environment();
+        const createPreview = exposeFunction(env, name, 'createLocalPreviewUrl');
+        const file = {name: hostileText + '.png', type: 'image/png', size: 128, lastModified: 1};
+        assert.match(createPreview(file), /^blob:https:\/\/factory\.example\//);
+        const original = env.context.URL.createObjectURL;
+        for (const rejected of ['javascript:alert(1)', 'https://factory.example/image.png', 'blob:https://attacker.example/id']) {
+            env.context.URL.createObjectURL = () => rejected;
+            assert.equal(createPreview(file), '');
+        }
+        env.context.URL.createObjectURL = original;
+        let input, preview;
+        if (name === 'free-create-runtime.js') {
+            const form = mapped(env.document, '[data-free-form]', 'form');
+            input = mapped(form, '[data-free-references]', 'input');
+            preview = mapped(form, '[data-free-reference-preview]');
+        } else if (name === 'product-suite-runtime.js') {
+            input = mapped(env.document, '[data-reference-input]', 'input');
+            preview = mapped(env.document, '[data-reference-preview]');
+        } else {
+            const root = mapped(env.document, '[data-video-create]');
+            mapped(root, '[data-video-form]', 'form');
+            input = mapped(root, '[data-video-images]', 'input');
+            preview = mapped(root, '[data-video-previews]');
+        }
+        run(env, name);
+        input.files = [file]; input.emit('change');
+        assert.equal(preview.children.length, 1, name + ': file picker creates preview');
+        const card = preview.children[0];
+        assert.match(card.children[0].src, /^blob:https:\/\/factory\.example\//);
+        if (name === 'video-create.js') assertLiteral(card.children[1], file.name);
+        const remove = card.children[card.children.length - 1];
+        const displayed = card.children[0].src;
+        remove.emit('click');
+        assert.equal(preview.children.length, 0, name + ': remove updates visible preview');
+        assert.equal(input.files.length, 0, name + ': remove updates submitted files');
+        assert.ok(env.revoked.includes(displayed), name + ': remove revokes preview URL');
     }
     console.log('DOM URL and active asset-consumer security regressions passed.');
 }

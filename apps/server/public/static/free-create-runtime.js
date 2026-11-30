@@ -1,6 +1,16 @@
 (() => {
     'use strict';
 
+    function createLocalPreviewUrl(file) {
+        const url = new URL(URL.createObjectURL(file));
+        // Only browser-created, same-origin blob URLs belong in local previews.
+        if (url.protocol !== 'blob:' || url.origin !== window.location.origin) {
+            URL.revokeObjectURL(url.href);
+            return '';
+        }
+        return url.href;
+    }
+
     const form = document.querySelector('[data-free-form]');
     if (!(form instanceof HTMLFormElement)) {
         return;
@@ -75,7 +85,7 @@
             const card = document.createElement('div');
             card.className = 'free-composer-reference';
             const image = document.createElement('img');
-            const url = URL.createObjectURL(file);
+            const url = createLocalPreviewUrl(file);
             previewUrls.push(url);
             image.src = url;
             image.alt = '本次参考图 ' + (index + 1);
@@ -270,7 +280,7 @@
                 return;
             }
             const image = document.createElement('img');
-            const url = URL.createObjectURL(file);
+            const url = createLocalPreviewUrl(file);
             image.src = url;
             image.alt = '本次参考图 ' + (index + (hasInitialReference() ? 2 : 1));
             image.addEventListener('load', () => URL.revokeObjectURL(url), {once: true});

@@ -1,6 +1,16 @@
 (() => {
     'use strict';
 
+    function createLocalPreviewUrl(file) {
+        const url = new URL(URL.createObjectURL(file));
+        // Only browser-created, same-origin blob URLs belong in local previews.
+        if (url.protocol !== 'blob:' || url.origin !== window.location.origin) {
+            URL.revokeObjectURL(url.href);
+            return '';
+        }
+        return url.href;
+    }
+
     const draftKey = 'asset-factory-product-suite-v2';
     try {
         const draft = JSON.parse(window.sessionStorage.getItem(draftKey) || 'null');
@@ -129,7 +139,7 @@
             const card = document.createElement('div');
             card.className = 'suite-reference-card';
             const image = document.createElement('img');
-            const url = URL.createObjectURL(file);
+            const url = createLocalPreviewUrl(file);
             previewUrls.push(url);
             image.src = url;
             image.alt = `新选择商品参考图 ${index + 1}`;
